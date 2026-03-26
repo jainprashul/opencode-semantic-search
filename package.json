@@ -19,6 +19,7 @@
   "scripts": {
     "install:plugin": "bash install.sh",
     "install:plugin:global": "bash install.sh --global",
+    "diagnostic:bundle": "bun run scripts/diagnostic-bundle.ts",
     "typecheck": "bunx tsc --noEmit",
     "check": "bun run typecheck",
     "test:integration:index": "bun run scripts/integration-index.ts",

@@ -2,6 +2,7 @@ import type { Plugin } from "@opencode-ai/plugin";
 import { loadConfig } from "./src/config";
 import { deltaSync } from "./src/indexer/delta";
 import { indexSingleFile } from "./src/indexer/incremental";
+import { createLogger } from "./src/logger";
 import { createRuntime } from "./src/runtime";
 import { createIndexStatusTool } from "./src/tools/index_status";
 import { createReindexTool } from "./src/tools/reindex";
@@ -9,7 +10,10 @@ import { createSemanticSearchTool } from "./src/tools/semantic_search";
 import { createSmartGrepTool } from "./src/tools/smart_grep";
 
 async function runLockedIndexing(runtime: Awaited<ReturnType<typeof createRuntime>>, operation: () => Promise<void>): Promise<void> {
-  if (runtime.indexingLock) return;
+  if (runtime.indexingLock) {
+    await runtime.logger.debug("indexing", { message: "Skipped because indexing lock is active" });
+    return;
+  }
   runtime.indexingLock = true;
   try {
     await operation();
@@ -20,18 +24,20 @@ async function runLockedIndexing(runtime: Awaited<ReturnType<typeof createRuntim
 
 export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree }) => {
   const config = await loadConfig(worktree);
-  const runtime = await createRuntime(worktree, config);
+  const logger = createLogger({
+    enabled: config.logging.enabled,
+    level: config.logging.level,
+    verbosePaths: config.logging.verbose_paths,
+    client
+  });
+  const runtime = await createRuntime(worktree, config, logger);
 
-  await client.app.log({
-    body: {
-      service: "opencode-semantic-search",
-      level: "info",
-      message: "Plugin initialized",
-      extra: {
-        provider: runtime.config.embedding.provider,
-        model: runtime.config.embedding.model,
-      },
-    },
+  await logger.info("plugin", {
+    message: "Plugin initialized",
+    extra: {
+      provider: runtime.config.embedding.provider,
+      model: runtime.config.embedding.model
+    }
   });
 
   return {
@@ -42,23 +48,47 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree })
       grep: createSmartGrepTool(runtime),
     },
     "session.created": async () => {
+      const startedAt = Date.now();
+      await runtime.logger.info("session.created", { message: "Delta sync started" });
       await runLockedIndexing(runtime, async () => {
-        await deltaSync(worktree, runtime.store, runtime.embedder, runtime.config);
+        await deltaSync(worktree, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+      });
+      await runtime.logger.info("session.created", {
+        message: "Delta sync finished",
+        extra: { elapsedMs: Date.now() - startedAt }
       });
     },
     "file.edited": async (input: unknown) => {
       const filePath = (input as { filePath?: string }).filePath;
       if (!filePath) return;
       await Bun.sleep(500);
+      const startedAt = Date.now();
+      await runtime.logger.info("file.edited", {
+        message: "Incremental indexing started",
+        extra: { filePath }
+      });
       await runLockedIndexing(runtime, async () => {
-        await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config);
+        await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+      });
+      await runtime.logger.info("file.edited", {
+        message: "Incremental indexing finished",
+        extra: { filePath, elapsedMs: Date.now() - startedAt }
       });
     },
     "file.watcher.updated": async (input: unknown) => {
       const filePath = (input as { filePath?: string }).filePath;
       if (!filePath) return;
+      const startedAt = Date.now();
+      await runtime.logger.info("file.watcher.updated", {
+        message: "Watcher-triggered indexing started",
+        extra: { filePath }
+      });
       await runLockedIndexing(runtime, async () => {
-        await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config);
+        await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+      });
+      await runtime.logger.info("file.watcher.updated", {
+        message: "Watcher-triggered indexing finished",
+        extra: { filePath, elapsedMs: Date.now() - startedAt }
       });
     },
     "experimental.session.compacting": async (_input, output) => {

@@ -14,9 +14,19 @@ export function createSemanticSearchTool(runtime: RuntimeContext) {
       path: tool.schema.string().optional().describe("Optional path filter prefix"),
     },
     async execute(args) {
+      const startedAt = Date.now();
       const topK = args.top_k ?? runtime.config.search.top_k;
       const originalThreshold = runtime.config.search.similarity_threshold;
       if (typeof args.threshold === "number") runtime.config.search.similarity_threshold = args.threshold;
+      await runtime.logger.info("tool.semantic_search", {
+        message: "Semantic search requested",
+        extra: {
+          queryLength: args.query.length,
+          topK,
+          threshold: args.threshold ?? originalThreshold,
+          path: args.path
+        }
+      });
       try {
         const ranked = await hybridSearch(runtime.store, runtime.embedder, args.query, topK, runtime.config);
         const pathFilter = args.path;
@@ -26,6 +36,13 @@ export function createSemanticSearchTool(runtime: RuntimeContext) {
           return { row, fullText };
         });
         const resolved = await Promise.all(enriched);
+        await runtime.logger.info("tool.semantic_search", {
+          message: "Semantic search completed",
+          extra: {
+            results: resolved.length,
+            elapsedMs: Date.now() - startedAt
+          }
+        });
         return JSON.stringify(
           resolved.map(({ row, fullText }) => ({
           file: row.file,

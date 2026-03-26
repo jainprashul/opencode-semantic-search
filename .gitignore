@@ -35,4 +35,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 
 # Cursor
-.cursor/hooks/*
+# https://docs.cursor.com/guides/vscode/integrations/gitignore
+.cursor/
+.opencode/

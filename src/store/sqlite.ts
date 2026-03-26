@@ -3,6 +3,7 @@ import { load as loadSqliteVec } from "sqlite-vec";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { Logger } from "../logger";
 
 export interface SearchRow {
   chunkId: number;
@@ -25,15 +26,30 @@ function loadSchema(db: Database, schemaFile: string): void {
 
 export class SemanticStore {
   public readonly db: Database;
+  private readonly logger?: Logger;
 
-  constructor(dbPath: string, schemaFile: string) {
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    this.db = new Database(dbPath, { create: true });
-    this.db.exec("PRAGMA journal_mode=WAL;");
-    this.db.exec("PRAGMA foreign_keys=ON;");
-    loadSqliteVec(this.db as never);
-    loadSchema(this.db, schemaFile);
-    this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(chunk_id INTEGER, embedding FLOAT[768]);");
+  constructor(dbPath: string, schemaFile: string, logger?: Logger) {
+    this.logger = logger;
+    try {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+      this.db = new Database(dbPath, { create: true });
+      this.db.exec("PRAGMA journal_mode=WAL;");
+      this.db.exec("PRAGMA foreign_keys=ON;");
+      loadSqliteVec(this.db as never);
+      loadSchema(this.db, schemaFile);
+      this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(chunk_id INTEGER, embedding FLOAT[768]);");
+      void this.logger?.info("store.sqlite", {
+        message: "Database initialized",
+        extra: { dbPath }
+      });
+    } catch (error) {
+      void this.logger?.error("store.sqlite", {
+        message: "Database open/init failed",
+        extra: { dbPath, schemaFile },
+        error
+      });
+      throw error;
+    }
   }
 
   close(): void {

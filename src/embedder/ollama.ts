@@ -1,4 +1,5 @@
 import type { PluginConfig } from "../config";
+import type { Logger } from "../logger";
 import { chunked, withRetry, type Embedder } from "./interface";
 
 interface EmbeddingResponse {
@@ -6,13 +7,23 @@ interface EmbeddingResponse {
 }
 
 export class OllamaEmbedder implements Embedder {
-  constructor(private readonly config: PluginConfig) {}
+  constructor(
+    private readonly config: PluginConfig,
+    private readonly logger: Logger
+  ) {}
 
   async healthcheck(): Promise<boolean> {
     try {
-      const res = await fetch(this.config.embedding.api_base.replace(/\/v1$/, "/api/tags"));
+      const endpoint = this.config.embedding.api_base.replace(/\/v1$/, "/api/tags");
+      const res = await fetch(endpoint);
+      await this.logger.debug("embedder.ollama", {
+        message: "Healthcheck completed",
+        extra: { endpoint, status: res.status, ok: res.ok }
+      });
       return res.ok;
-    } catch {
+    } catch (error) {
+      await this.logger.warn("embedder.ollama", { message: "Healthcheck failed" });
+      await this.logger.error("embedder.ollama", { message: "Healthcheck error", error });
       return false;
     }
   }
@@ -31,6 +42,16 @@ export class OllamaEmbedder implements Embedder {
         });
         if (!res.ok) throw new Error(`Embedding request failed: ${res.status}`);
         return (await res.json()) as EmbeddingResponse;
+      }, 3, async (attempt, maxAttempts, error) => {
+        await this.logger.warn("embedder.ollama", {
+          message: "Embedding request retry",
+          extra: {
+            attempt,
+            maxAttempts,
+            endpoint: `${this.config.embedding.api_base}/embeddings`
+          }
+        });
+        await this.logger.error("embedder.ollama", { message: "Embedding request attempt failed", error });
       });
       for (const item of response.data) results.push(item.embedding);
     }

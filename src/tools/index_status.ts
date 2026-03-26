@@ -8,6 +8,10 @@ export function createIndexStatusTool(runtime: RuntimeContext) {
     async execute() {
       const stats = runtime.store.stats();
       const providerHealthy = await runtime.embedder.healthcheck();
+      await runtime.logger.debug("tool.index_status", {
+        message: "Index status requested",
+        extra: { filesIndexed: stats.files, chunks: stats.chunks, providerHealthy }
+      });
       return JSON.stringify({
         files_indexed: stats.files,
         total_chunks: stats.chunks,

@@ -1,98 +1,94 @@
 # opencode-semantic-search
 
-Local-first semantic search plugin for [OpenCode](https://opencode.ai) — brings Cursor-style codebase understanding to your terminal AI workflow.
+Local-first semantic search plugin for [OpenCode](https://opencode.ai), with smart `grep` routing and incremental indexing.
 
-## What it does
+## Quickstart
 
-- **Smart `grep` override** — routes conceptual queries to semantic search; exact patterns go to ripgrep. Zero config change to your workflow.
-- **Hybrid ranking** — combines vector ANN, BM25 keyword scoring, and Reciprocal Rank Fusion for high-precision results.
-- **True AST chunking** — uses Tree-sitter WASM grammars to split code at function/class boundaries rather than arbitrary line counts.
-- **Delta indexing** — on session start, only changed files are re-embedded. Fast, incremental, crash-safe.
-- **Local-first** — runs against Ollama by default; no data leaves your machine.
-
-## Quick start
-
-### 1. Prerequisites
+### Prerequisites
 
 - [Bun](https://bun.sh) 1.1+
-- [OpenCode](https://opencode.ai) (latest)
-- [ripgrep](https://github.com/BurntSushi/ripgrep) (`brew install ripgrep` / `apt install ripgrep`)
-- [Ollama](https://ollama.com) (or an OpenAI API key)
+- [OpenCode](https://opencode.ai)
+- [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`)
+- Either [Ollama](https://ollama.com) or an OpenAI-compatible embedding API
 
-### 2. Install
+### Install
 
 ```bash
 git clone https://github.com/yourorg/opencode-semantic-search-plugin
 cd opencode-semantic-search-plugin
 
-# Project-local install (recommended)
+# default install path is global (~/.config/opencode/plugins)
 bash install.sh
-
-# Global install — available in every OpenCode session
-bash install.sh --global
 ```
 
-The script handles dependencies, the plugin shim, the Ollama model pull, and a default config. See [SETUP.md](SETUP.md) for all options.
-
-### 3. Start OpenCode
+Common installer modes:
 
 ```bash
-# Make sure Ollama is running (if using local embeddings)
+# explicit global install
+bash install.sh --global
+
+# OpenAI embeddings instead of Ollama
+bash install.sh --openai-key-env OPENAI_API_KEY
+
+# custom Ollama model
+bash install.sh --ollama-model nomic-embed-text
+
+# skip Ollama checks/model pull
+bash install.sh --skip-ollama
+```
+
+The script installs dependencies, writes a plugin shim, optionally pulls the Ollama model, writes project config for local installs, and runs integration self-tests.
+
+### Start
+
+```bash
+# Ollama users
 ollama serve
 
-# Open your project
-cd /your/project
+# open your codebase
+cd /path/to/your/repo
 opencode
 ```
 
-The plugin indexes your codebase in the background. Ask the assistant anything — it will use semantic search automatically.
+## Available tools
 
-## Tools
+- `semantic_search(query, top_k?, threshold?, path?)`
+- `grep(pattern|query, ...)` smart route: conceptual -> semantic, exact/regex -> `rg`
+- `index_status()` health and coverage stats
+- `reindex()` full index rebuild
 
-| Tool | Description |
-|---|---|
-| `grep(pattern, ...)` | **Smart override** — semantic-first for concepts, ripgrep for exact matches |
-| `semantic_search(query, ...)` | Direct semantic search by intent/concept |
-| `index_status()` | Indexing coverage, provider health, database stats |
-| `reindex()` | Force a full index rebuild |
+## Verify it works
 
-## Configuration
-
-Create `.opencode/semantic-search.json` in your project root:
-
-```json
-{
-  "embedding": {
-    "provider": "ollama",
-    "model": "nomic-embed-text",
-    "dimensions": 768
-  }
-}
-```
-
-For OpenAI or self-hosted endpoints, see [SETUP.md § Embedding Provider Setup](SETUP.md#4-embedding-provider-setup).
-
-## Integration tests
+From this plugin repo:
 
 ```bash
+bun run check
 bun run test:integration
+bun run diagnostic:bundle
 ```
 
-Runs two suites: indexing correctness and smart grep routing verification.
+Expected:
 
-## Documentation
+- `bun run check` exits successfully (no TypeScript errors).
+- `bun run test:integration` prints JSON with `"ok":true` from both suites.
+- `bun run diagnostic:bundle` prints one JSON bundle with provider health, index stats, DB path, and recent routing outcomes.
 
-Full setup instructions, configuration reference, troubleshooting, and upgrade notes:
+In OpenCode (after startup indexing):
 
-**[SETUP.md](SETUP.md)**
+- `index_status()` should report `provider_healthy: true`, `files_indexed > 0`, `total_chunks > 0`.
+- `semantic_search("authentication flow")` should return JSON results with file paths and scores.
+- `grep("auth retry flow")` should return scored semantic matches (`score=...`) when provider/index are healthy.
 
-## Troubleshooting
+## Debugging pointers
 
-| Problem | Fix |
-|---|---|
-| No semantic results | `ollama serve` + `ollama pull nomic-embed-text`, then call `reindex()` |
-| Index empty | Check `index_status()` — wait for startup sync or call `reindex()` |
-| Wrong dimensions after model change | Call `reindex()` to rebuild |
-| DB corruption | Delete `~/.cache/opencode/semantic-search/<hash>/embeddings.db` |
-| `rg` not found | Install ripgrep: `brew install ripgrep` or `apt install ripgrep` |
-| Plugin not loading | Check shim path in `.opencode/plugins/`, run `bun run check` |
+- No semantic results: ensure embedder is reachable (`ollama serve` or valid OpenAI key) and run `reindex()`.
+- `grep` behaving like plain text search: this is expected for exact/regex/single-token patterns.
+- Wrong results after changing embedding model/dimensions: run `reindex()`.
+- Persistent index issues: remove the project DB under `~/.cache/opencode/semantic-search/<project-hash>/embeddings.db`.
+
+## Docs
+
+- `docs/ARCHITECTURE.md` architecture, data flow, index lifecycle, smart grep routing
+- `docs/CONFIG.md` full configuration reference + install script behavior
+- `docs/DEBUGGING.md` logging/diagnostics, troubleshooting, and verification playbook
+- `SETUP.md` extended setup walkthrough and notes

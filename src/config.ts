@@ -4,6 +4,11 @@ import path from "node:path";
 export type EmbeddingProvider = "ollama" | "openai";
 
 export interface PluginConfig {
+  logging: {
+    enabled: boolean;
+    level: "debug" | "info" | "warn" | "error";
+    verbose_paths?: string[];
+  };
   embedding: {
     provider: EmbeddingProvider;
     api_base: string;
@@ -46,6 +51,11 @@ export interface PluginConfig {
 }
 
 export const defaultConfig: PluginConfig = {
+  logging: {
+    enabled: true,
+    level: "info",
+    verbose_paths: [],
+  },
   embedding: {
     provider: "ollama",
     api_base: "http://localhost:11434/v1",

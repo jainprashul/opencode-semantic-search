@@ -1,4 +1,5 @@
 import type { PluginConfig } from "../config";
+import type { Logger } from "../logger";
 
 export interface Embedder {
   embed(texts: string[]): Promise<number[][]>;
@@ -13,7 +14,11 @@ export function withQueryExpansion(input: string): string {
   return input;
 }
 
-export async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxAttempts = 3,
+  onRetry?: (attempt: number, maxAttempts: number, error: unknown) => Promise<void> | void
+): Promise<T> {
   let attempt = 0;
   let waitMs = 1000;
   let lastErr: unknown;
@@ -23,6 +28,7 @@ export async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promi
     } catch (error) {
       lastErr = error;
       attempt += 1;
+      if (onRetry) await onRetry(attempt, maxAttempts, error);
       if (attempt >= maxAttempts) break;
       await Bun.sleep(waitMs);
       waitMs *= 4;
@@ -37,11 +43,19 @@ export function chunked<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-export async function createEmbedder(config: PluginConfig): Promise<Embedder> {
+export async function createEmbedder(config: PluginConfig, logger: Logger): Promise<Embedder> {
   if (config.embedding.provider === "openai") {
     const { OpenAIEmbedder } = await import("./openai");
-    return new OpenAIEmbedder(config);
+    await logger.info("embedder", {
+      message: "Using OpenAI embedder",
+      extra: { provider: config.embedding.provider, model: config.embedding.model }
+    });
+    return new OpenAIEmbedder(config, logger);
   }
   const { OllamaEmbedder } = await import("./ollama");
-  return new OllamaEmbedder(config);
+  await logger.info("embedder", {
+    message: "Using Ollama embedder",
+    extra: { provider: config.embedding.provider, model: config.embedding.model }
+  });
+  return new OllamaEmbedder(config, logger);
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import picomatch from "picomatch";
 import type { PluginConfig } from "../config";
 import type { Embedder } from "../embedder/interface";
+import type { Logger } from "../logger";
 import type { SemanticStore } from "../store/sqlite";
 import { garbageCollectDeletedFiles } from "./gc";
 import { indexSingleFile } from "./incremental";
@@ -42,20 +43,44 @@ async function listFiles(worktree: string, config: PluginConfig): Promise<string
   return files;
 }
 
-export async function deltaSync(worktree: string, store: SemanticStore, embedder: Embedder, config: PluginConfig): Promise<void> {
+export async function deltaSync(
+  worktree: string,
+  store: SemanticStore,
+  embedder: Embedder,
+  config: PluginConfig,
+  logger?: Logger
+): Promise<void> {
+  const startedAt = Date.now();
+  let indexedCount = 0;
   markSyncStarted(store);
   try {
     const files = await listFiles(worktree, config);
+    const previousStats = store.stats();
+    const initialChunks = previousStats.chunks;
     const existing = new Set<string>(files);
     for (const filePath of files) {
       const text = await Bun.file(filePath).text();
       const contentHash = sha256(text);
       const row = store.db.query("SELECT content_hash FROM files WHERE path = ?").get(filePath) as { content_hash: string } | null;
       if (row?.content_hash === contentHash) continue;
-      await indexSingleFile(filePath, store, embedder, config);
+      await indexSingleFile(filePath, store, embedder, config, logger);
+      indexedCount += 1;
     }
     store.removeMissingFiles(existing);
     garbageCollectDeletedFiles(store);
+    const updatedStats = store.stats();
+    const chunkDelta = updatedStats.chunks - initialChunks;
+    if (logger) {
+      await logger.info("indexer.delta", {
+        message: "Delta sync completed",
+        extra: {
+          scannedFiles: files.length,
+          indexedFiles: indexedCount,
+          chunkDelta,
+          elapsedMs: Date.now() - startedAt
+        }
+      });
+    }
   } finally {
     markSyncCompleted(store);
   }

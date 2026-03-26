@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { defaultConfig } from "../src/config";
 import type { Embedder } from "../src/embedder/interface";
+import { noopLogger } from "../src/logger";
 import type { RuntimeContext } from "../src/runtime";
 import { SemanticStore } from "../src/store/sqlite";
 import { createSmartGrepTool } from "../src/tools/smart_grep";
@@ -38,16 +39,18 @@ async function buildRuntime(tempRoot: string, healthy: boolean): Promise<Runtime
   };
   const schemaFile = path.join(process.cwd(), "src", "store", "schema.sql");
   const dbPath = path.join(config.storage.global_cache_dir, "route", "embeddings.db");
-  const store = new SemanticStore(dbPath, schemaFile);
+  const store = new SemanticStore(dbPath, schemaFile, noopLogger);
   const fileId = store.upsertFile(codePath, "hash-a");
   const embedding = Array.from({ length: 768 }, (_, idx) => (idx % 7) / 7);
   store.insertChunk(fileId, 1, 1, "handleLoginErrorRetry", "chunk-a", embedding);
 
   return {
     worktree,
+    dbPath,
     config,
     store,
     embedder: new FakeEmbedder(healthy),
+    logger: noopLogger,
     indexingLock: false,
   };
 }

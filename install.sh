@@ -12,7 +12,7 @@ info() { echo -e "  ${CYAN}→${RESET}  $*"; }
 header() { echo -e "\n${BOLD}$*${RESET}"; }
 
 # ─── Defaults ──────────────────────────────────────────────────────────────────
-INSTALL_GLOBAL=false
+INSTALL_GLOBAL=true
 OLLAMA_MODEL="nomic-embed-text"
 OPENAI_KEY_ENV=""
 SKIP_OLLAMA=false

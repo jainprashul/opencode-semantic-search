@@ -11,7 +11,8 @@ export function createReindexTool(runtime: RuntimeContext) {
       runtime.store.db.exec("DELETE FROM chunk_vec;");
       runtime.store.db.exec("DELETE FROM chunks;");
       runtime.store.db.exec("DELETE FROM files;");
-      await deltaSync(runtime.worktree, runtime.store, runtime.embedder, runtime.config);
+      await runtime.logger.info("tool.reindex", { message: "Forced reindex requested" });
+      await deltaSync(runtime.worktree, runtime.store, runtime.embedder, runtime.config, runtime.logger);
       return JSON.stringify(runtime.store.stats());
     },
   });
