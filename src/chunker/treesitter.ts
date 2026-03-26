@@ -1,4 +1,6 @@
 import { fallbackChunk, type Chunk } from "./fallback";
+import path from "node:path";
+import { Language, Parser } from "web-tree-sitter";
 
 interface AstLikeNode {
   startPosition?: { row: number };
@@ -19,14 +21,74 @@ function isBoundaryNode(nodeType: string | undefined): boolean {
   );
 }
 
-export async function treeSitterChunk(text: string, maxTokens: number, overlapTokens: number): Promise<Chunk[]> {
-  // Bun-compatible, best-effort AST mode. If parsing fails, fallback chunking is used.
+const EXT_TO_WASM: Record<string, string> = {
+  ".ts": "tree-sitter-typescript.wasm",
+  ".tsx": "tree-sitter-tsx.wasm",
+  ".js": "tree-sitter-javascript.wasm",
+  ".jsx": "tree-sitter-javascript.wasm",
+  ".py": "tree-sitter-python.wasm",
+  ".go": "tree-sitter-go.wasm",
+  ".rs": "tree-sitter-rust.wasm",
+  ".java": "tree-sitter-java.wasm",
+};
+
+let parserReady = false;
+const languageCache = new Map<string, Language>();
+
+async function initParser(): Promise<void> {
+  if (parserReady) return;
+  const wasmPath = path.join(process.cwd(), "node_modules", "web-tree-sitter", "web-tree-sitter.wasm");
+  await Parser.init({
+    locateFile: () => wasmPath,
+  });
+  parserReady = true;
+}
+
+async function loadLanguageForExtension(extension: string): Promise<Language | null> {
+  const wasmFile = EXT_TO_WASM[extension];
+  if (!wasmFile) return null;
+  const cached = languageCache.get(wasmFile);
+  if (cached) return cached;
+  const wasmPath = path.join(process.cwd(), "node_modules", "@vscode", "tree-sitter-wasm", "wasm", wasmFile);
+  const lang = await Language.load(wasmPath);
+  languageCache.set(wasmFile, lang);
+  return lang;
+}
+
+function maybeCollectBoundary(node: AstLikeNode): boolean {
+  return isBoundaryNode(node.type) && Boolean(node.text);
+}
+
+function collectBoundaryChunks(root: AstLikeNode): Chunk[] {
+  const out: Chunk[] = [];
+  const walk = (node: AstLikeNode): void => {
+    if (maybeCollectBoundary(node)) {
+      out.push({
+        startLine: (node.startPosition?.row ?? 0) + 1,
+        endLine: (node.endPosition?.row ?? 0) + 1,
+        text: node.text ?? "",
+      });
+    }
+    for (const child of node.namedChildren ?? []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
+export async function treeSitterChunk(filePath: string, text: string, maxTokens: number, overlapTokens: number): Promise<Chunk[]> {
   try {
-    const maybeParserModule = await import("web-tree-sitter");
-    if (!maybeParserModule) return fallbackChunk(text, maxTokens, overlapTokens);
-    // We intentionally avoid runtime grammar downloads here; fallback remains deterministic.
-    // Placeholder for future grammar loading via wasm grammars configured by extension.
-    return fallbackChunk(text, maxTokens, overlapTokens);
+    await initParser();
+    const ext = path.extname(filePath).toLowerCase();
+    const language = await loadLanguageForExtension(ext);
+    if (!language) return fallbackChunk(text, maxTokens, overlapTokens);
+    const parser = new Parser();
+    parser.setLanguage(language);
+    const tree = parser.parse(text);
+    const boundaries = tree?.rootNode ? collectBoundaryChunks(tree.rootNode as unknown as AstLikeNode) : [];
+    parser.delete();
+    tree?.delete();
+    if (boundaries.length === 0) return fallbackChunk(text, maxTokens, overlapTokens);
+    return boundaries;
   } catch {
     return fallbackChunk(text, maxTokens, overlapTokens);
   }

@@ -3,6 +3,7 @@
 Local-first semantic search plugin for OpenCode with:
 - hybrid ranking (vector + BM25),
 - startup delta indexing,
+- true AST chunking using Tree-sitter WASM grammars under Bun,
 - smart `grep` override with fallback to ripgrep,
 - `semantic_search`, `index_status`, and `reindex` tools.
 
@@ -43,7 +44,21 @@ ollama pull nomic-embed-text
 - `semantic_search(query, top_k?, threshold?, path?)`
 - `index_status()`
 - `reindex()`
-- `grep(pattern, path?)` (override; semantic-first with fallback)
+- `grep(...)` (override; semantic-first with fallback)
+  - supports `pattern`/`query`, `path`, `glob`, `case_sensitive`, `word`, `fixed_strings`, `max_count`, `files_with_matches`, `multiline`
+
+## Integration tests
+
+```bash
+bun run test:integration
+```
+
+Or run separately:
+
+```bash
+bun run test:integration:index
+bun run test:integration:routing
+```
 
 ## Troubleshooting
 

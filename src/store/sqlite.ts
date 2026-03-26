@@ -109,8 +109,8 @@ export class SemanticStore {
       JOIN chunks c ON c.id = v.chunk_id
       JOIN files f ON f.id = c.file_id
       WHERE v.embedding MATCH ?
+        AND v.k = ?
       ORDER BY distance
-      LIMIT ?
       `,
       )
       .all(JSON.stringify(queryEmbedding), topK) as Array<Omit<SearchRow, "bm25Score">>;
