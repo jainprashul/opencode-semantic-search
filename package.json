@@ -1,10 +1,24 @@
 {
-  "name": "semantic-search-plugin",
+  "name": "opencode-semantic-search",
   "version": "0.1.0",
+  "description": "Local-first semantic search plugin for OpenCode — hybrid vector + BM25 search, AST chunking, smart grep override.",
   "module": "index.ts",
   "type": "module",
-  "private": true,
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "semantic-search",
+    "embeddings",
+    "rag",
+    "code-search",
+    "tree-sitter",
+    "ollama",
+    "sqlite-vec",
+    "bun"
+  ],
   "scripts": {
+    "install:plugin": "bash install.sh",
+    "install:plugin:global": "bash install.sh --global",
     "typecheck": "bunx tsc --noEmit",
     "check": "bun run typecheck",
     "test:integration:index": "bun run scripts/integration-index.ts",
