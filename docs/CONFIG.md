@@ -63,7 +63,7 @@ Notes:
 
 - `logging.level` supports `debug`, `info`, `warn`, `error`.
 - `logging.verbose_paths` applies only to debug logs and filters path-based debug events.
-- `indexing.concurrency` exists in config but indexing currently executes in a sequential loop.
+- `indexing.concurrency` bounds parallel workers during delta sync (hash scan + `indexSingleFile`), default `4`.
 - `embedding.query_prefix` is currently defined but not directly applied during embedding requests.
 - `storage.global_cache_dir` is expanded from OS home by default in code.
 

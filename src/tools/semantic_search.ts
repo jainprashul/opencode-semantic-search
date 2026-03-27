@@ -30,10 +30,14 @@ export async function executeSemanticSearch(
     }
   });
   try {
+    ctx?.metadata?.({
+      title: "semantic_search",
+      metadata: { phase: "embedding_query" },
+    });
     const chunkCount = runtime.store.stats().chunks;
     ctx?.metadata?.({
       title: "semantic_search",
-      metadata: { phase: "embedding_and_hybrid_search", indexed_chunks: chunkCount },
+      metadata: { phase: "searching_index", indexed_chunks: chunkCount },
     });
     const ranked = await hybridSearch(runtime.store, runtime.embedder, args.query, topK, runtime.config);
     const pathFilter = args.path;

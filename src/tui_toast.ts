@@ -45,7 +45,7 @@ function formatIndexingProgressMessage(p: IndexingProgressState): string {
   if (p.phase === "indexing") {
     const tail = p.label ? ` — ${p.label}` : "";
     if (p.total > 0) {
-      return `File ${p.current}/${p.total}${tail}`;
+      return `${p.current}/${p.total}${tail}`;
     }
     return p.label ?? "Indexing…";
   }

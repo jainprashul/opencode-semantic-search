@@ -36,7 +36,7 @@ export async function executeIndexStatus(
   const endpoint = runtime.config.embedding.api_base;
   const model = runtime.config.embedding.model;
   const health = providerHealthy ? "healthy" : "unreachable or unhealthy";
-  return [
+  const body = [
     "## Semantic index status",
     "",
     "| Field | Value |",
@@ -50,6 +50,16 @@ export async function executeIndexStatus(
     `| Background indexing | ${bg} |`,
     "",
   ].join("\n");
+  ctx?.metadata?.({
+    title: "index_status",
+    metadata: {
+      phase: "ready",
+      files: stats.files,
+      chunks: stats.chunks,
+      embedder_healthy: providerHealthy,
+    },
+  });
+  return body;
 }
 
 export function createIndexStatusTool(runtime: RuntimeContext) {

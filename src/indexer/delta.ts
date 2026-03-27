@@ -16,6 +16,33 @@ function sha256(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
 }
 
+/**
+ * Run up to `concurrency` tasks in parallel; results match `items` order.
+ * Used for file reads/hash checks and for `indexSingleFile` (embedding + DB writes).
+ */
+async function mapPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  mapper: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const i = nextIndex;
+      nextIndex += 1;
+      if (i >= items.length) return;
+      const item = items[i];
+      if (item === undefined) return;
+      results[i] = await mapper(item, i);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  return results;
+}
+
 /** Paths from Bun.Glob use the platform separator; gitignore expects `/`. */
 function toPosixRelative(relativePath: string): string {
   return path.sep === "\\" ? relativePath.replaceAll("\\", "/") : relativePath;
@@ -75,32 +102,44 @@ export async function deltaSync(
     const initialChunks = previousStats.chunks;
     const existing = new Set<string>(files);
     const total = files.length;
+    const concurrency = Math.max(1, config.indexing.concurrency);
     onProgress?.({
       phase: "indexing",
       current: 0,
       total,
       label: total === 0 ? "no files matched" : `${total} files to scan`,
     });
-    for (let i = 0; i < files.length; i++) {
-      const filePath = files[i];
-      if (!filePath) continue;
-      onProgress?.({
-        phase: "indexing",
-        current: i + 1,
-        total,
-        label: path.basename(filePath),
-      });
-      logger?.info("indexer.delta", {
-        message: "Indexing file",
-        extra: { filePath }
-      });
+    let scanned = 0;
+    const dirtyFlags = await mapPool(files, concurrency, async (filePath) => {
       const text = await Bun.file(filePath).text();
       const contentHash = sha256(text);
       const row = store.db.query("SELECT content_hash FROM files WHERE path = ?").get(filePath) as { content_hash: string } | null;
-      if (row?.content_hash === contentHash) continue;
+      scanned += 1;
+      onProgress?.({
+        phase: "indexing",
+        current: scanned,
+        total,
+        label: `scan: ${path.basename(filePath)}`,
+      });
+      return row?.content_hash !== contentHash ? filePath : null;
+    });
+    const toIndex = dirtyFlags.filter((p): p is string => p !== null);
+    let indexed = 0;
+    await mapPool(toIndex, concurrency, async (filePath) => {
+      await logger?.info("indexer.delta", {
+        message: "Indexing file",
+        extra: { filePath }
+      });
       await indexSingleFile(filePath, store, embedder, config, logger);
+      indexed += 1;
       indexedCount += 1;
-    }
+      onProgress?.({
+        phase: "indexing",
+        current: indexed,
+        total: toIndex.length,
+        label: `${path.basename(filePath)}`,
+      });
+    });
     onProgress?.({
       phase: "gc",
       current: total,
