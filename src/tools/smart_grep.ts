@@ -10,7 +10,7 @@ function looksConceptual(query: string, minWords: number): boolean {
   return true;
 }
 
-interface GrepArgs {
+export interface GrepToolArgs {
   pattern?: string;
   query?: string;
   path?: string;
@@ -23,13 +23,13 @@ interface GrepArgs {
   multiline?: boolean;
 }
 
-function pickPattern(args: GrepArgs): string {
+function pickPattern(args: GrepToolArgs): string {
   const pattern = args.pattern ?? args.query;
   if (!pattern || pattern.trim().length === 0) return "";
   return pattern;
 }
 
-function buildRipgrepArgs(args: GrepArgs): string[] {
+function buildRipgrepArgs(args: GrepToolArgs): string[] {
   const rgArgs: string[] = ["-n", "--hidden", "--glob", "!node_modules/**", "--glob", "!.git/**"];
   if (args.case_sensitive === false) rgArgs.push("-i");
   if (args.word) rgArgs.push("-w");
@@ -46,7 +46,7 @@ function toPatternPreview(pattern: string): string {
   return normalized.length > 100 ? `${normalized.slice(0, 100)}...` : normalized;
 }
 
-async function runRipgrep(args: GrepArgs): Promise<string> {
+async function runRipgrep(args: GrepToolArgs): Promise<string> {
   const pattern = pickPattern(args);
   if (!pattern) return "";
   const pathArg = args.path && args.path.length > 0 ? args.path : ".";
@@ -61,6 +61,85 @@ async function runRipgrep(args: GrepArgs): Promise<string> {
   const exitCode = await proc.exited;
   if (exitCode === 0 || exitCode === 1) return stdout.trim();
   throw new Error(stderr || `rg failed with exit code ${exitCode}`);
+}
+
+export async function executeSmartGrep(runtime: RuntimeContext, args: GrepToolArgs): Promise<string> {
+  const pattern = pickPattern(args);
+  if (!pattern) return "";
+  await runtime.logger.debug("tool.smart_grep", {
+    message: "Received grep request",
+    extra: { patternLength: pattern.length, path: args.path, glob: args.glob }
+  });
+  const shouldUseSemantic = runtime.config.smart_grep.enabled && looksConceptual(pattern, runtime.config.smart_grep.min_words_for_semantic);
+  if (!shouldUseSemantic) {
+    appendRoutingOutcome(runtime.store, {
+      at: new Date().toISOString(),
+      route: "ripgrep",
+      reason: "non-conceptual-or-disabled",
+      patternPreview: toPatternPreview(pattern),
+    });
+    await runtime.logger.info("tool.smart_grep", {
+      message: "Routing to ripgrep",
+      extra: { reason: "non-conceptual-or-disabled" }
+    });
+    return runRipgrep(args);
+  }
+
+  const providerHealthy = await runtime.embedder.healthcheck();
+  const stats = runtime.store.stats();
+  if (!providerHealthy || stats.chunks === 0) {
+    const reason = !providerHealthy ? "embedder-unhealthy" : "empty-index";
+    appendRoutingOutcome(runtime.store, {
+      at: new Date().toISOString(),
+      route: "ripgrep",
+      reason,
+      patternPreview: toPatternPreview(pattern),
+      providerHealthy,
+      indexedChunks: stats.chunks,
+    });
+    await runtime.logger.warn("tool.smart_grep", {
+      message: "Falling back to ripgrep",
+      extra: {
+        reason,
+        providerHealthy,
+        indexedChunks: stats.chunks
+      }
+    });
+    return runRipgrep(args);
+  }
+
+  const semanticResults = await hybridSearch(runtime.store, runtime.embedder, pattern, runtime.config.search.top_k, runtime.config);
+  const pathFilter = args.path;
+  const filtered = typeof pathFilter === "string" ? semanticResults.filter((row) => row.file.startsWith(pathFilter)) : semanticResults;
+  if (filtered.length === 0 && runtime.config.smart_grep.fallback_to_grep_on_empty) {
+    appendRoutingOutcome(runtime.store, {
+      at: new Date().toISOString(),
+      route: "ripgrep",
+      reason: "semantic-empty-results",
+      patternPreview: toPatternPreview(pattern),
+      results: 0,
+    });
+    await runtime.logger.info("tool.smart_grep", {
+      message: "Falling back to ripgrep",
+      extra: { reason: "semantic-empty-results" }
+    });
+    return runRipgrep(args);
+  }
+
+  appendRoutingOutcome(runtime.store, {
+    at: new Date().toISOString(),
+    route: "semantic",
+    reason: "conceptual-query",
+    patternPreview: toPatternPreview(pattern),
+    results: filtered.length,
+  });
+  await runtime.logger.info("tool.smart_grep", {
+    message: "Routing to semantic results",
+    extra: { results: filtered.length }
+  });
+  return filtered
+    .map((row) => `${row.file}:${row.startLine}-${row.endLine} score=${row.score.toFixed(4)}\n${row.preview}`)
+    .join("\n\n");
 }
 
 export function createSmartGrepTool(runtime: RuntimeContext) {
@@ -80,82 +159,7 @@ export function createSmartGrepTool(runtime: RuntimeContext) {
       multiline: tool.schema.boolean().optional().describe("Enable multiline regex"),
     },
     async execute(args) {
-      const pattern = pickPattern(args);
-      if (!pattern) return "";
-      await runtime.logger.debug("tool.smart_grep", {
-        message: "Received grep request",
-        extra: { patternLength: pattern.length, path: args.path, glob: args.glob }
-      });
-      const shouldUseSemantic = runtime.config.smart_grep.enabled && looksConceptual(pattern, runtime.config.smart_grep.min_words_for_semantic);
-      if (!shouldUseSemantic) {
-        appendRoutingOutcome(runtime.store, {
-          at: new Date().toISOString(),
-          route: "ripgrep",
-          reason: "non-conceptual-or-disabled",
-          patternPreview: toPatternPreview(pattern),
-        });
-        await runtime.logger.info("tool.smart_grep", {
-          message: "Routing to ripgrep",
-          extra: { reason: "non-conceptual-or-disabled" }
-        });
-        return runRipgrep(args);
-      }
-
-      const providerHealthy = await runtime.embedder.healthcheck();
-      const stats = runtime.store.stats();
-      if (!providerHealthy || stats.chunks === 0) {
-        const reason = !providerHealthy ? "embedder-unhealthy" : "empty-index";
-        appendRoutingOutcome(runtime.store, {
-          at: new Date().toISOString(),
-          route: "ripgrep",
-          reason,
-          patternPreview: toPatternPreview(pattern),
-          providerHealthy,
-          indexedChunks: stats.chunks,
-        });
-        await runtime.logger.warn("tool.smart_grep", {
-          message: "Falling back to ripgrep",
-          extra: {
-            reason,
-            providerHealthy,
-            indexedChunks: stats.chunks
-          }
-        });
-        return runRipgrep(args);
-      }
-
-      const semanticResults = await hybridSearch(runtime.store, runtime.embedder, pattern, runtime.config.search.top_k, runtime.config);
-      const pathFilter = args.path;
-      const filtered = typeof pathFilter === "string" ? semanticResults.filter((row) => row.file.startsWith(pathFilter)) : semanticResults;
-      if (filtered.length === 0 && runtime.config.smart_grep.fallback_to_grep_on_empty) {
-        appendRoutingOutcome(runtime.store, {
-          at: new Date().toISOString(),
-          route: "ripgrep",
-          reason: "semantic-empty-results",
-          patternPreview: toPatternPreview(pattern),
-          results: 0,
-        });
-        await runtime.logger.info("tool.smart_grep", {
-          message: "Falling back to ripgrep",
-          extra: { reason: "semantic-empty-results" }
-        });
-        return runRipgrep(args);
-      }
-
-      appendRoutingOutcome(runtime.store, {
-        at: new Date().toISOString(),
-        route: "semantic",
-        reason: "conceptual-query",
-        patternPreview: toPatternPreview(pattern),
-        results: filtered.length,
-      });
-      await runtime.logger.info("tool.smart_grep", {
-        message: "Routing to semantic results",
-        extra: { results: filtered.length }
-      });
-      return filtered
-        .map((row) => `${row.file}:${row.startLine}-${row.endLine} score=${row.score.toFixed(4)}\n${row.preview}`)
-        .join("\n\n");
+      return executeSmartGrep(runtime, args);
     },
   });
 }

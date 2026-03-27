@@ -3,6 +3,61 @@ import { hybridSearch } from "../search/hybrid";
 import type { RuntimeContext } from "../runtime";
 import { buildContextPreview } from "../search/context";
 
+export interface SemanticSearchToolArgs {
+  query: string;
+  top_k?: number;
+  threshold?: number;
+  path?: string;
+}
+
+export async function executeSemanticSearch(
+  runtime: RuntimeContext,
+  args: SemanticSearchToolArgs
+): Promise<string> {
+  const startedAt = Date.now();
+  const topK = args.top_k ?? runtime.config.search.top_k;
+  const originalThreshold = runtime.config.search.similarity_threshold;
+  if (typeof args.threshold === "number") runtime.config.search.similarity_threshold = args.threshold;
+  await runtime.logger.info("tool.semantic_search", {
+    message: "Semantic search requested",
+    extra: {
+      queryLength: args.query.length,
+      topK,
+      threshold: args.threshold ?? originalThreshold,
+      path: args.path
+    }
+  });
+  try {
+    const ranked = await hybridSearch(runtime.store, runtime.embedder, args.query, topK, runtime.config);
+    const pathFilter = args.path;
+    const filtered = typeof pathFilter === "string" ? ranked.filter((row) => row.file.startsWith(pathFilter)) : ranked;
+    const enriched = filtered.map(async (row) => {
+      const fullText = await Bun.file(row.file).text();
+      return { row, fullText };
+    });
+    const resolved = await Promise.all(enriched);
+    await runtime.logger.info("tool.semantic_search", {
+      message: "Semantic search completed",
+      extra: {
+        results: resolved.length,
+        elapsedMs: Date.now() - startedAt
+      }
+    });
+    return JSON.stringify(
+      resolved.map(({ row, fullText }) => ({
+        file: row.file,
+        lines: `${row.startLine}-${row.endLine}`,
+        score: Number(row.score.toFixed(4)),
+        vector_score: Number(row.vectorScore.toFixed(4)),
+        bm25_score: Number(row.bm25Score.toFixed(4)),
+        preview: buildContextPreview(fullText, row.startLine, row.endLine, runtime.config.search.context_lines).preview,
+      })),
+    );
+  } finally {
+    runtime.config.search.similarity_threshold = originalThreshold;
+  }
+}
+
 export function createSemanticSearchTool(runtime: RuntimeContext) {
   return tool({
     description:
@@ -14,48 +69,7 @@ export function createSemanticSearchTool(runtime: RuntimeContext) {
       path: tool.schema.string().optional().describe("Optional path filter prefix"),
     },
     async execute(args) {
-      const startedAt = Date.now();
-      const topK = args.top_k ?? runtime.config.search.top_k;
-      const originalThreshold = runtime.config.search.similarity_threshold;
-      if (typeof args.threshold === "number") runtime.config.search.similarity_threshold = args.threshold;
-      await runtime.logger.info("tool.semantic_search", {
-        message: "Semantic search requested",
-        extra: {
-          queryLength: args.query.length,
-          topK,
-          threshold: args.threshold ?? originalThreshold,
-          path: args.path
-        }
-      });
-      try {
-        const ranked = await hybridSearch(runtime.store, runtime.embedder, args.query, topK, runtime.config);
-        const pathFilter = args.path;
-        const filtered = typeof pathFilter === "string" ? ranked.filter((row) => row.file.startsWith(pathFilter)) : ranked;
-        const enriched = filtered.map(async (row) => {
-          const fullText = await Bun.file(row.file).text();
-          return { row, fullText };
-        });
-        const resolved = await Promise.all(enriched);
-        await runtime.logger.info("tool.semantic_search", {
-          message: "Semantic search completed",
-          extra: {
-            results: resolved.length,
-            elapsedMs: Date.now() - startedAt
-          }
-        });
-        return JSON.stringify(
-          resolved.map(({ row, fullText }) => ({
-          file: row.file,
-          lines: `${row.startLine}-${row.endLine}`,
-          score: Number(row.score.toFixed(4)),
-          vector_score: Number(row.vectorScore.toFixed(4)),
-          bm25_score: Number(row.bm25Score.toFixed(4)),
-          preview: buildContextPreview(fullText, row.startLine, row.endLine, runtime.config.search.context_lines).preview,
-          })),
-        );
-      } finally {
-        runtime.config.search.similarity_threshold = originalThreshold;
-      }
+      return executeSemanticSearch(runtime, args);
     },
   });
 }

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import ignore from "ignore";
 import picomatch from "picomatch";
 import type { PluginConfig } from "../config";
 import type { Embedder } from "../embedder/interface";
@@ -14,26 +15,32 @@ function sha256(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
 }
 
-function readGitignore(worktree: string): string[] {
+/** Paths from Bun.Glob use the platform separator; gitignore expects `/`. */
+function toPosixRelative(relativePath: string): string {
+  return path.sep === "\\" ? relativePath.replaceAll("\\", "/") : relativePath;
+}
+
+function loadRootGitignore(worktree: string): ReturnType<typeof ignore> | null {
   try {
     const gitignorePath = path.join(worktree, ".gitignore");
     const content = fs.readFileSync(gitignorePath, "utf8");
-    return content
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0 && !line.startsWith("#"));
+    return ignore().add(content);
   } catch {
-    return [];
+    return null;
   }
 }
 
 async function listFiles(worktree: string, config: PluginConfig): Promise<string[]> {
   const includeMatchers = config.indexing.include.map((p) => picomatch(p, { dot: true }));
-  const ignoreRules = config.indexing.respect_gitignore ? readGitignore(worktree) : [];
-  const excludeMatchers = [...config.indexing.exclude, ...ignoreRules].map((p) => picomatch(p, { dot: true }));
+  const excludeMatchers = config.indexing.exclude.map((p) => picomatch(p, { dot: true }));
+  const gitignoreFilter =
+    config.indexing.respect_gitignore ? loadRootGitignore(worktree) : null;
   const files: string[] = [];
   const glob = new Bun.Glob("**/*");
   for await (const relativePath of glob.scan({ cwd: worktree, dot: true, onlyFiles: true })) {
+    if (gitignoreFilter !== null && gitignoreFilter.ignores(toPosixRelative(relativePath))) {
+      continue;
+    }
     const included = includeMatchers.some((m) => m(relativePath));
     if (!included) continue;
     const excluded = excludeMatchers.some((m) => m(relativePath));

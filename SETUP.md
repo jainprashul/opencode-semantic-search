@@ -338,6 +338,42 @@ Once loaded, the plugin:
 | `semantic_search(query, top_k?, threshold?, path?)` | Direct semantic search by intent/concept |
 | `index_status()` | Shows files indexed, chunks, provider health, coverage % |
 | `reindex()` | Forces a complete rebuild of the index |
+| `diagnostic_bundle()` | JSON bundle for debugging (same fields as `bun run diagnostic:bundle` in this repo) |
+
+### Slash commands (`/sem-…`)
+
+OpenCode slash commands are defined by Markdown files in **`.opencode/commands/`** (project) or **`~/.config/opencode/commands/`** (global). The filename without `.md` becomes the command name. Custom slash commands are **LLM-driven**: when you type `/sem-status`, OpenCode sends the Markdown template content as a prompt to the assistant, which then calls the relevant tool and shows the result.
+
+This means the `.md` bodies should tell the assistant which tool to call — not contain data themselves.
+
+| Shortcut | Stub file | Template content |
+|---|---|---|
+| `/sem-status` | `sem-status.md` | _Call `index_status()` and show the result._ |
+| `/sem-reindex` | `sem-reindex.md` | _Call `reindex()` and show the stats._ |
+| `/sem-diag` | `sem-diag.md` | _Call `diagnostic_bundle()` and show the JSON._ |
+| `/sem-search` | `sem-search.md` | _Call `semantic_search()` with query: $ARGUMENTS_ |
+
+**Example** — `.opencode/commands/sem-status.md`:
+
+```markdown
+---
+description: Show semantic index and embedding provider health
+---
+
+Call index_status() and show the result.
+```
+
+**Example** — `.opencode/commands/sem-search.md`:
+
+```markdown
+---
+description: Semantic search — pass a query as argument
+---
+
+Call semantic_search() with query: $ARGUMENTS
+```
+
+After restarting OpenCode, typing `/sem-status` asks the assistant to call `index_status()` exactly as if you had asked directly.
 
 ### Example prompts
 

@@ -4,6 +4,7 @@ import { deltaSync } from "./src/indexer/delta";
 import { indexSingleFile } from "./src/indexer/incremental";
 import { createLogger } from "./src/logger";
 import { createRuntime } from "./src/runtime";
+import { createDiagnosticBundleTool } from "./src/tools/diagnostic_bundle";
 import { createIndexStatusTool } from "./src/tools/index_status";
 import { createReindexTool } from "./src/tools/reindex";
 import { createSemanticSearchTool } from "./src/tools/semantic_search";
@@ -46,6 +47,7 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree })
       index_status: createIndexStatusTool(runtime),
       reindex: createReindexTool(runtime),
       grep: createSmartGrepTool(runtime),
+      diagnostic_bundle: createDiagnosticBundleTool(runtime),
     },
     event: async ({ event }) => {
       if (event.type === "session.created") {

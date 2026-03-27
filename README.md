@@ -56,6 +56,9 @@ opencode
 - `grep(pattern|query, ...)` smart route: conceptual -> semantic, exact/regex -> `rg`
 - `index_status()` health and coverage stats
 - `reindex()` full index rebuild
+- `diagnostic_bundle()` JSON support bundle (provider, index, routing history)
+
+Optional **slash aliases** (`/sem-status`, `/sem-search`, etc.): add Markdown stubs under `.opencode/commands/` as described in [SETUP.md](SETUP.md#8-using-the-plugin-in-opencode). Each stub body is an LLM prompt that asks the assistant to call the matching tool.
 
 ## Verify it works
 

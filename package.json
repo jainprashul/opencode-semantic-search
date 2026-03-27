@@ -24,7 +24,8 @@
     "check": "bun run typecheck",
     "test:integration:index": "bun run scripts/integration-index.ts",
     "test:integration:routing": "bun run scripts/integration-routing.ts",
-    "test:integration": "bun run test:integration:index && bun run test:integration:routing"
+    "test:integration": "bun run test:integration:index && bun run test:integration:routing",
+    "test:unit": "bun test src"
   },
   "devDependencies": {
     "@types/bun": "latest"
@@ -34,7 +35,9 @@
   },
   "dependencies": {
     "@opencode-ai/plugin": "^1.3.2",
+    "@opencode-ai/sdk": "1.3.2",
     "@vscode/tree-sitter-wasm": "^0.3.0",
+    "ignore": "^7.0.5",
     "picomatch": "^4.0.4",
     "sqlite-vec": "^0.1.7",
     "web-tree-sitter": "^0.26.7"
