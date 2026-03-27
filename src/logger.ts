@@ -58,7 +58,8 @@ export interface Logger {
 
 export function createLogger(options: LoggerOptions): Logger {
   const verbosePaths = options.verbosePaths ?? [];
-  const emitAppLog = options.client?.app?.log;
+  const appRef = options.client?.app;
+  const emitAppLog = appRef?.log?.bind(appRef);
 
   function shouldLog(level: LogLevel, extra?: Record<string, unknown>): boolean {
     if (!options.enabled) return false;

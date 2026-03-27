@@ -35,9 +35,11 @@ const EXT_TO_WASM: Record<string, string> = {
 let parserReady = false;
 const languageCache = new Map<string, Language>();
 
+const pluginRoot = path.resolve(import.meta.dir, "../..");
+
 async function initParser(): Promise<void> {
   if (parserReady) return;
-  const wasmPath = path.join(process.cwd(), "node_modules", "web-tree-sitter", "web-tree-sitter.wasm");
+  const wasmPath = path.join(pluginRoot, "node_modules", "web-tree-sitter", "web-tree-sitter.wasm");
   await Parser.init({
     locateFile: () => wasmPath,
   });
@@ -49,7 +51,7 @@ async function loadLanguageForExtension(extension: string): Promise<Language | n
   if (!wasmFile) return null;
   const cached = languageCache.get(wasmFile);
   if (cached) return cached;
-  const wasmPath = path.join(process.cwd(), "node_modules", "@vscode", "tree-sitter-wasm", "wasm", wasmFile);
+  const wasmPath = path.join(pluginRoot, "node_modules", "@vscode", "tree-sitter-wasm", "wasm", wasmFile);
   const lang = await Language.load(wasmPath);
   languageCache.set(wasmFile, lang);
   return lang;

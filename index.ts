@@ -47,49 +47,48 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree })
       reindex: createReindexTool(runtime),
       grep: createSmartGrepTool(runtime),
     },
-    "session.created": async () => {
-      const startedAt = Date.now();
-      await runtime.logger.info("session.created", { message: "Delta sync started" });
-      await runLockedIndexing(runtime, async () => {
-        await deltaSync(worktree, runtime.store, runtime.embedder, runtime.config, runtime.logger);
-      });
-      await runtime.logger.info("session.created", {
-        message: "Delta sync finished",
-        extra: { elapsedMs: Date.now() - startedAt }
-      });
-    },
-    "file.edited": async (input: unknown) => {
-      const filePath = (input as { filePath?: string }).filePath;
-      if (!filePath) return;
-      await Bun.sleep(500);
-      const startedAt = Date.now();
-      await runtime.logger.info("file.edited", {
-        message: "Incremental indexing started",
-        extra: { filePath }
-      });
-      await runLockedIndexing(runtime, async () => {
-        await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
-      });
-      await runtime.logger.info("file.edited", {
-        message: "Incremental indexing finished",
-        extra: { filePath, elapsedMs: Date.now() - startedAt }
-      });
-    },
-    "file.watcher.updated": async (input: unknown) => {
-      const filePath = (input as { filePath?: string }).filePath;
-      if (!filePath) return;
-      const startedAt = Date.now();
-      await runtime.logger.info("file.watcher.updated", {
-        message: "Watcher-triggered indexing started",
-        extra: { filePath }
-      });
-      await runLockedIndexing(runtime, async () => {
-        await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
-      });
-      await runtime.logger.info("file.watcher.updated", {
-        message: "Watcher-triggered indexing finished",
-        extra: { filePath, elapsedMs: Date.now() - startedAt }
-      });
+    event: async ({ event }) => {
+      if (event.type === "session.created") {
+        const startedAt = Date.now();
+        await runtime.logger.info("session.created", { message: "Delta sync started" });
+        await runLockedIndexing(runtime, async () => {
+          await deltaSync(worktree, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+        });
+        await runtime.logger.info("session.created", {
+          message: "Delta sync finished",
+          extra: { elapsedMs: Date.now() - startedAt }
+        });
+      } else if (event.type === "file.edited") {
+        const filePath = event.properties.file;
+        await Bun.sleep(500);
+        const startedAt = Date.now();
+        await runtime.logger.info("file.edited", {
+          message: "Incremental indexing started",
+          extra: { filePath }
+        });
+        await runLockedIndexing(runtime, async () => {
+          await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+        });
+        await runtime.logger.info("file.edited", {
+          message: "Incremental indexing finished",
+          extra: { filePath, elapsedMs: Date.now() - startedAt }
+        });
+      } else if (event.type === "file.watcher.updated") {
+        if (event.properties.event === "unlink") return;
+        const filePath = event.properties.file;
+        const startedAt = Date.now();
+        await runtime.logger.info("file.watcher.updated", {
+          message: "Watcher-triggered indexing started",
+          extra: { filePath }
+        });
+        await runLockedIndexing(runtime, async () => {
+          await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+        });
+        await runtime.logger.info("file.watcher.updated", {
+          message: "Watcher-triggered indexing finished",
+          extra: { filePath, elapsedMs: Date.now() - startedAt }
+        });
+      }
     },
     "experimental.session.compacting": async (_input, output) => {
       const stats = runtime.store.stats();

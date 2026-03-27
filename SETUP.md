@@ -270,7 +270,7 @@ The shim is placed in `~/.config/opencode/plugins/`. Every OpenCode project will
 bash install.sh --global
 ```
 
-To set a global default config, create `~/.config/opencode/semantic-search.json` (not yet supported by the plugin loader — use per-project config for now).
+To set defaults for all workspaces, use `~/.config/opencode/semantic-search.json` (written by `bash install.sh` when installing globally). Per-project `.opencode/semantic-search.json` merges on top.
 
 ---
 

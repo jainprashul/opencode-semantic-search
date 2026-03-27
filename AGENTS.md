@@ -148,3 +148,12 @@ Before submitting changes:
 3. Guard all indexed access (`arr[i]`, `obj[key]`) for `undefined`
 4. Confirm new files follow `snake_case.ts` naming
 5. If adding a tool, verify it's registered in `index.ts`
+
+## Learned User Preferences
+
+- For codebase search, prefer the plugin’s semantic path for conceptual or multi-word queries; rely on the ripgrep fallback for exact symbols, tight literals, or when the index or embedder is unavailable.
+
+## Learned Workspace Facts
+
+- OpenCode does not load plugins from `package.json` alone; a TypeScript shim under the project `.opencode/plugins/` directory or under `~/.config/opencode/plugins/` must import this plugin’s entry so the host merges its tools (see `README.md` / `SETUP.md`).
+- Tools registered on the plugin object use the keys `semantic_search`, `grep` (smart grep implementation in `src/tools/smart_grep.ts`), `index_status`, and `reindex`.

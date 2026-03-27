@@ -157,19 +157,24 @@ else
   fi
 fi
 
-# ─── Step 5: Write project config (optional) ──────────────────────────────────
+# ─── Step 5: Write config (project or global defaults) ───────────────────────
 header "Step 5 — Config"
 
-if [[ "$INSTALL_GLOBAL" == false ]]; then
+if [[ "$INSTALL_GLOBAL" == true ]]; then
+  OPENCODE_DIR="$HOME/.config/opencode"
+  CONFIG_LABEL="global default"
+else
   OPENCODE_DIR="$(pwd)/.opencode"
-  CONFIG_PATH="$OPENCODE_DIR/semantic-search.json"
-  mkdir -p "$OPENCODE_DIR"
+  CONFIG_LABEL="project"
+fi
+CONFIG_PATH="$OPENCODE_DIR/semantic-search.json"
+mkdir -p "$OPENCODE_DIR"
 
-  if [[ -f "$CONFIG_PATH" ]]; then
-    ok "Config already exists at $CONFIG_PATH — skipping."
-  else
-    if [[ -n "$OPENAI_KEY_ENV" ]]; then
-      cat > "$CONFIG_PATH" << JSON
+if [[ -f "$CONFIG_PATH" ]]; then
+  ok "Config already exists at $CONFIG_PATH — skipping."
+else
+  if [[ -n "$OPENAI_KEY_ENV" ]]; then
+    cat > "$CONFIG_PATH" << JSON
 {
   "embedding": {
     "provider": "openai",
@@ -180,8 +185,8 @@ if [[ "$INSTALL_GLOBAL" == false ]]; then
   }
 }
 JSON
-    else
-      cat > "$CONFIG_PATH" << JSON
+  else
+    cat > "$CONFIG_PATH" << JSON
 {
   "embedding": {
     "provider": "ollama",
@@ -191,13 +196,13 @@ JSON
   }
 }
 JSON
-    fi
-    ok "Config written to $CONFIG_PATH"
-    info "Edit it anytime to change models or add advanced settings."
   fi
-else
-  info "Global install — no per-project config written."
-  info "Create .opencode/semantic-search.json in any project to override defaults."
+  ok "Config written to $CONFIG_PATH ($CONFIG_LABEL)"
+  info "Edit it anytime to change models or add advanced settings."
+fi
+
+if [[ "$INSTALL_GLOBAL" == true ]]; then
+  info "Per-project overrides: add .opencode/semantic-search.json in a repo."
 fi
 
 # ─── Step 6: Add plugin shim path to .gitignore if project install ─────────────

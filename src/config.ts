@@ -114,16 +114,26 @@ function mergeDeep<T>(target: T, source: unknown): T {
   return result as T;
 }
 
-export async function loadConfig(worktree: string): Promise<PluginConfig> {
-  const configPath = path.join(worktree, ".opencode", "semantic-search.json");
-  let parsed: unknown = {};
+const globalConfigPath = (): string =>
+  path.join(homedir(), ".config", "opencode", "semantic-search.json");
+
+async function readJsonConfig(filePath: string): Promise<unknown> {
   try {
-    const file = Bun.file(configPath);
+    const file = Bun.file(filePath);
     if (await file.exists()) {
-      parsed = JSON.parse(await file.text());
+      return JSON.parse(await file.text());
     }
   } catch {
-    parsed = {};
+    // ignore missing or invalid file
   }
-  return mergeDeep(defaultConfig, parsed);
+  return {};
+}
+
+export async function loadConfig(worktree: string): Promise<PluginConfig> {
+  const globalParsed = await readJsonConfig(globalConfigPath());
+  const projectPath = path.join(worktree, ".opencode", "semantic-search.json");
+  const projectParsed = await readJsonConfig(projectPath);
+  let merged = mergeDeep(defaultConfig, globalParsed);
+  merged = mergeDeep(merged, projectParsed);
+  return merged;
 }

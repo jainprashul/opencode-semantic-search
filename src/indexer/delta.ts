@@ -59,6 +59,10 @@ export async function deltaSync(
     const initialChunks = previousStats.chunks;
     const existing = new Set<string>(files);
     for (const filePath of files) {
+      logger?.info("indexer.delta", {
+        message: "Indexing file",
+        extra: { filePath }
+      });
       const text = await Bun.file(filePath).text();
       const contentHash = sha256(text);
       const row = store.db.query("SELECT content_hash FROM files WHERE path = ?").get(filePath) as { content_hash: string } | null;
