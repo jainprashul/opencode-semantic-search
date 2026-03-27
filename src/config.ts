@@ -17,6 +17,8 @@ export interface PluginConfig {
     dimensions: number;
     batch_size: number;
     query_prefix: string;
+    /** Hard ceiling for a single embedding input (e.g. nomic-embed-text 8192). Splits oversized chunks. */
+    max_context_tokens: number;
   };
   chunking: {
     max_tokens: number;
@@ -63,6 +65,7 @@ export const defaultConfig: PluginConfig = {
     dimensions: 768,
     batch_size: 10,
     query_prefix: "search_query: ",
+    max_context_tokens: 8192,
   },
   chunking: {
     max_tokens: 512,

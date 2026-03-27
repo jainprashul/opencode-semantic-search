@@ -77,22 +77,28 @@ function collectBoundaryChunks(root: AstLikeNode): Chunk[] {
   return out;
 }
 
-export async function treeSitterChunk(filePath: string, text: string, maxTokens: number, overlapTokens: number): Promise<Chunk[]> {
+export async function treeSitterChunk(
+  filePath: string,
+  text: string,
+  maxTokens: number,
+  overlapTokens: number,
+  maxContextTokens: number
+): Promise<Chunk[]> {
   try {
     await initParser();
     const ext = path.extname(filePath).toLowerCase();
     const language = await loadLanguageForExtension(ext);
-    if (!language) return fallbackChunk(text, maxTokens, overlapTokens);
+    if (!language) return fallbackChunk(text, maxTokens, overlapTokens, maxContextTokens);
     const parser = new Parser();
     parser.setLanguage(language);
     const tree = parser.parse(text);
     const boundaries = tree?.rootNode ? collectBoundaryChunks(tree.rootNode as unknown as AstLikeNode) : [];
     parser.delete();
     tree?.delete();
-    if (boundaries.length === 0) return fallbackChunk(text, maxTokens, overlapTokens);
+    if (boundaries.length === 0) return fallbackChunk(text, maxTokens, overlapTokens, maxContextTokens);
     return boundaries;
   } catch {
-    return fallbackChunk(text, maxTokens, overlapTokens);
+    return fallbackChunk(text, maxTokens, overlapTokens, maxContextTokens);
   }
 }
 
@@ -109,5 +115,5 @@ export function extractBoundaryChunks(root: AstLikeNode, source: string): Chunk[
     for (const child of node.namedChildren ?? []) walk(child);
   };
   walk(root);
-  return chunks.length > 0 ? chunks : fallbackChunk(source, 512, 50);
+  return chunks.length > 0 ? chunks : fallbackChunk(source, 512, 50, 8192);
 }
