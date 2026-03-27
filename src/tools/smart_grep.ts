@@ -1,3 +1,4 @@
+import type { ToolContext } from "@opencode-ai/plugin";
 import { tool } from "@opencode-ai/plugin";
 import { appendRoutingOutcome } from "../diagnostics/routing";
 import { hybridSearch } from "../search/hybrid";
@@ -63,9 +64,20 @@ async function runRipgrep(args: GrepToolArgs): Promise<string> {
   throw new Error(stderr || `rg failed with exit code ${exitCode}`);
 }
 
-export async function executeSmartGrep(runtime: RuntimeContext, args: GrepToolArgs): Promise<string> {
+function grepMeta(ctx: Pick<ToolContext, "metadata"> | undefined, metadata: Record<string, unknown>): void {
+  ctx?.metadata?.({ title: "grep", metadata });
+}
+
+export async function executeSmartGrep(
+  runtime: RuntimeContext,
+  args: GrepToolArgs,
+  ctx?: Pick<ToolContext, "metadata">
+): Promise<string> {
   const pattern = pickPattern(args);
-  if (!pattern) return "";
+  if (!pattern) {
+    grepMeta(ctx, { route: "none", reason: "empty_pattern" });
+    return "";
+  }
   await runtime.logger.debug("tool.smart_grep", {
     message: "Received grep request",
     extra: { patternLength: pattern.length, path: args.path, glob: args.glob }
@@ -82,7 +94,15 @@ export async function executeSmartGrep(runtime: RuntimeContext, args: GrepToolAr
       message: "Routing to ripgrep",
       extra: { reason: "non-conceptual-or-disabled" }
     });
-    return runRipgrep(args);
+    grepMeta(ctx, { route: "ripgrep", phase: "running" });
+    const out = await runRipgrep(args);
+    grepMeta(ctx, {
+      route: "ripgrep",
+      phase: "done",
+      output_chars: out.length,
+      lines: out ? out.split("\n").length : 0,
+    });
+    return out;
   }
 
   const providerHealthy = await runtime.embedder.healthcheck();
@@ -105,9 +125,18 @@ export async function executeSmartGrep(runtime: RuntimeContext, args: GrepToolAr
         indexedChunks: stats.chunks
       }
     });
-    return runRipgrep(args);
+    grepMeta(ctx, { route: "ripgrep", phase: "running", fallback_reason: reason });
+    const out = await runRipgrep(args);
+    grepMeta(ctx, {
+      route: "ripgrep",
+      phase: "done",
+      fallback_reason: reason,
+      output_chars: out.length,
+    });
+    return out;
   }
 
+  grepMeta(ctx, { route: "semantic", phase: "embedding_and_search", indexed_chunks: stats.chunks });
   const semanticResults = await hybridSearch(runtime.store, runtime.embedder, pattern, runtime.config.search.top_k, runtime.config);
   const pathFilter = args.path;
   const filtered = typeof pathFilter === "string" ? semanticResults.filter((row) => row.file.startsWith(pathFilter)) : semanticResults;
@@ -123,7 +152,10 @@ export async function executeSmartGrep(runtime: RuntimeContext, args: GrepToolAr
       message: "Falling back to ripgrep",
       extra: { reason: "semantic-empty-results" }
     });
-    return runRipgrep(args);
+    grepMeta(ctx, { route: "ripgrep", phase: "running", fallback_reason: "semantic-empty-results" });
+    const out = await runRipgrep(args);
+    grepMeta(ctx, { route: "ripgrep", phase: "done", output_chars: out.length });
+    return out;
   }
 
   appendRoutingOutcome(runtime.store, {
@@ -137,6 +169,7 @@ export async function executeSmartGrep(runtime: RuntimeContext, args: GrepToolAr
     message: "Routing to semantic results",
     extra: { results: filtered.length }
   });
+  grepMeta(ctx, { route: "semantic", phase: "done", results: filtered.length });
   return filtered
     .map((row) => `${row.file}:${row.startLine}-${row.endLine} score=${row.score.toFixed(4)}\n${row.preview}`)
     .join("\n\n");
@@ -158,8 +191,8 @@ export function createSmartGrepTool(runtime: RuntimeContext) {
       files_with_matches: tool.schema.boolean().optional().describe("Return matching file names only"),
       multiline: tool.schema.boolean().optional().describe("Enable multiline regex"),
     },
-    async execute(args) {
-      return executeSmartGrep(runtime, args);
+    async execute(args, toolCtx) {
+      return executeSmartGrep(runtime, args, toolCtx);
     },
   });
 }

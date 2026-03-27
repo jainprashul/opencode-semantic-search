@@ -6,6 +6,7 @@ import picomatch from "picomatch";
 import type { PluginConfig } from "../config";
 import type { Embedder } from "../embedder/interface";
 import type { Logger } from "../logger";
+import type { DeltaProgressPayload } from "../runtime";
 import type { SemanticStore } from "../store/sqlite";
 import { garbageCollectDeletedFiles } from "./gc";
 import { indexSingleFile } from "./incremental";
@@ -50,22 +51,45 @@ async function listFiles(worktree: string, config: PluginConfig): Promise<string
   return files;
 }
 
+export interface DeltaSyncOptions {
+  logger?: Logger;
+  onProgress?: (update: DeltaProgressPayload) => void;
+}
+
 export async function deltaSync(
   worktree: string,
   store: SemanticStore,
   embedder: Embedder,
   config: PluginConfig,
-  logger?: Logger
+  options?: DeltaSyncOptions
 ): Promise<void> {
+  const logger = options?.logger;
+  const onProgress = options?.onProgress;
   const startedAt = Date.now();
   let indexedCount = 0;
   markSyncStarted(store);
   try {
+    onProgress?.({ phase: "scanning", current: 0, total: 0, label: "listing files" });
     const files = await listFiles(worktree, config);
     const previousStats = store.stats();
     const initialChunks = previousStats.chunks;
     const existing = new Set<string>(files);
-    for (const filePath of files) {
+    const total = files.length;
+    onProgress?.({
+      phase: "indexing",
+      current: 0,
+      total,
+      label: total === 0 ? "no files matched" : `${total} files to scan`,
+    });
+    for (let i = 0; i < files.length; i++) {
+      const filePath = files[i];
+      if (!filePath) continue;
+      onProgress?.({
+        phase: "indexing",
+        current: i + 1,
+        total,
+        label: path.basename(filePath),
+      });
       logger?.info("indexer.delta", {
         message: "Indexing file",
         extra: { filePath }
@@ -77,6 +101,12 @@ export async function deltaSync(
       await indexSingleFile(filePath, store, embedder, config, logger);
       indexedCount += 1;
     }
+    onProgress?.({
+      phase: "gc",
+      current: total,
+      total,
+      label: "removing stale entries",
+    });
     store.removeMissingFiles(existing);
     garbageCollectDeletedFiles(store);
     const updatedStats = store.stats();
@@ -93,6 +123,7 @@ export async function deltaSync(
       });
     }
   } finally {
+    onProgress?.({ phase: "idle", current: 0, total: 0 });
     markSyncCompleted(store);
   }
 }

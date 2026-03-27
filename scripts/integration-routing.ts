@@ -4,7 +4,7 @@ import path from "node:path";
 import { defaultConfig } from "../src/config";
 import type { Embedder } from "../src/embedder/interface";
 import { noopLogger } from "../src/logger";
-import type { RuntimeContext } from "../src/runtime";
+import { createIdleIndexingProgress, type RuntimeContext } from "../src/runtime";
 import { SemanticStore } from "../src/store/sqlite";
 import { createSmartGrepTool } from "../src/tools/smart_grep";
 
@@ -52,6 +52,7 @@ async function buildRuntime(tempRoot: string, healthy: boolean): Promise<Runtime
     embedder: new FakeEmbedder(healthy),
     logger: noopLogger,
     indexingLock: false,
+    indexingProgress: createIdleIndexingProgress(),
   };
 }
 

@@ -3,7 +3,8 @@ import { loadConfig } from "./src/config";
 import { deltaSync } from "./src/indexer/delta";
 import { indexSingleFile } from "./src/indexer/incremental";
 import { createLogger } from "./src/logger";
-import { createRuntime } from "./src/runtime";
+import { applyDeltaProgress, clearIndexingProgress, createRuntime, setIncrementalIndexingProgress } from "./src/runtime";
+import { showTuiToast } from "./src/tui_toast";
 import { createDiagnosticBundleTool } from "./src/tools/diagnostic_bundle";
 import { createIndexStatusTool } from "./src/tools/index_status";
 import { createReindexTool } from "./src/tools/reindex";
@@ -23,15 +24,17 @@ async function runLockedIndexing(runtime: Awaited<ReturnType<typeof createRuntim
   }
 }
 
-export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree }) => {
+export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree, directory }) => {
   const config = await loadConfig(worktree);
   const logger = createLogger({
     enabled: config.logging.enabled,
     level: config.logging.level,
-    verbosePaths: config.logging.verbose_paths,
+    verbosePaths: config.logging.verbose_paths ?? [],
     client
   });
   const runtime = await createRuntime(worktree, config, logger);
+  runtime.opencodeClient = client;
+  runtime.projectDirectory = directory;
 
   await logger.info("plugin", {
     message: "Plugin initialized",
@@ -54,11 +57,21 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree })
         const startedAt = Date.now();
         await runtime.logger.info("session.created", { message: "Delta sync started" });
         await runLockedIndexing(runtime, async () => {
-          await deltaSync(worktree, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+          await deltaSync(worktree, runtime.store, runtime.embedder, runtime.config, {
+            logger: runtime.logger,
+            onProgress: (update) => applyDeltaProgress(runtime, update, "background"),
+          });
         });
+        const elapsedMs = Date.now() - startedAt;
+        const statsAfterSync = runtime.store.stats();
         await runtime.logger.info("session.created", {
           message: "Delta sync finished",
-          extra: { elapsedMs: Date.now() - startedAt }
+          extra: { elapsedMs }
+        });
+        void showTuiToast(runtime, {
+          title: "Semantic index",
+          message: `Synced ${statsAfterSync.files} files, ${statsAfterSync.chunks} chunks (${Math.round(elapsedMs / 1000)}s)`,
+          variant: "info",
         });
       } else if (event.type === "file.edited") {
         const filePath = event.properties.file;
@@ -69,7 +82,12 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree })
           extra: { filePath }
         });
         await runLockedIndexing(runtime, async () => {
-          await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+          setIncrementalIndexingProgress(runtime, filePath);
+          try {
+            await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+          } finally {
+            clearIndexingProgress(runtime);
+          }
         });
         await runtime.logger.info("file.edited", {
           message: "Incremental indexing finished",
@@ -84,7 +102,12 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree })
           extra: { filePath }
         });
         await runLockedIndexing(runtime, async () => {
-          await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+          setIncrementalIndexingProgress(runtime, filePath);
+          try {
+            await indexSingleFile(filePath, runtime.store, runtime.embedder, runtime.config, runtime.logger);
+          } finally {
+            clearIndexingProgress(runtime);
+          }
         });
         await runtime.logger.info("file.watcher.updated", {
           message: "Watcher-triggered indexing finished",

@@ -1,3 +1,4 @@
+import type { ToolContext } from "@opencode-ai/plugin";
 import { tool } from "@opencode-ai/plugin";
 import { hybridSearch } from "../search/hybrid";
 import type { RuntimeContext } from "../runtime";
@@ -12,7 +13,8 @@ export interface SemanticSearchToolArgs {
 
 export async function executeSemanticSearch(
   runtime: RuntimeContext,
-  args: SemanticSearchToolArgs
+  args: SemanticSearchToolArgs,
+  ctx?: Pick<ToolContext, "metadata">
 ): Promise<string> {
   const startedAt = Date.now();
   const topK = args.top_k ?? runtime.config.search.top_k;
@@ -28,6 +30,11 @@ export async function executeSemanticSearch(
     }
   });
   try {
+    const chunkCount = runtime.store.stats().chunks;
+    ctx?.metadata?.({
+      title: "semantic_search",
+      metadata: { phase: "embedding_and_hybrid_search", indexed_chunks: chunkCount },
+    });
     const ranked = await hybridSearch(runtime.store, runtime.embedder, args.query, topK, runtime.config);
     const pathFilter = args.path;
     const filtered = typeof pathFilter === "string" ? ranked.filter((row) => row.file.startsWith(pathFilter)) : ranked;
@@ -36,12 +43,17 @@ export async function executeSemanticSearch(
       return { row, fullText };
     });
     const resolved = await Promise.all(enriched);
+    const elapsedMs = Date.now() - startedAt;
     await runtime.logger.info("tool.semantic_search", {
       message: "Semantic search completed",
       extra: {
         results: resolved.length,
-        elapsedMs: Date.now() - startedAt
-      }
+        elapsedMs,
+      },
+    });
+    ctx?.metadata?.({
+      title: "semantic_search",
+      metadata: { phase: "done", results: resolved.length, elapsed_ms: elapsedMs },
     });
     return JSON.stringify(
       resolved.map(({ row, fullText }) => ({
@@ -68,8 +80,8 @@ export function createSemanticSearchTool(runtime: RuntimeContext) {
       threshold: tool.schema.number().optional().describe("Minimum score threshold"),
       path: tool.schema.string().optional().describe("Optional path filter prefix"),
     },
-    async execute(args) {
-      return executeSemanticSearch(runtime, args);
+    async execute(args, toolCtx) {
+      return executeSemanticSearch(runtime, args, toolCtx);
     },
   });
 }
