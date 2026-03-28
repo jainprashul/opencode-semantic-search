@@ -100,17 +100,18 @@ If provider/model/dimensions change for an existing project index, run `reindex(
 
 ## Install script usage
 
-Script: `install.sh`
+Script: `install.sh` (or the same flow via `bunx opencode-semantic-search@latest` after npm publish).
 
 ```bash
-bash install.sh [--global] [--ollama-model MODEL] [--openai-key-env VAR] [--skip-ollama]
+bash install.sh [--global|--local] [--ollama-model MODEL] [--openai-key-env VAR] [--skip-ollama]
 ```
 
 Flags:
 
-- `--global`
-  - Installs plugin shim to `~/.config/opencode/plugins/opencode-semantic-search.ts`.
-  - Use this for all-projects installation.
+- `--global` (default)
+  - Installs plugin shim to `~/.config/opencode/plugins/opencode-semantic-search.ts` for all projects.
+- `--local`
+  - Installs plugin shim to `./.opencode/plugins/opencode-semantic-search.ts` under the current working directory.
 - `--ollama-model MODEL`
   - Model to pull when Ollama setup is enabled.
 - `--openai-key-env VAR`
@@ -122,28 +123,34 @@ Flags:
 Examples:
 
 ```bash
-# default (project-local)
+# default (global)
 bash install.sh
 
-# explicit global
-bash install.sh --global
+# project-local only
+bash install.sh --local
 
 # OpenAI setup
-bash install.sh --openai-key-env OPENAI_API_KEY
+bash install.sh --openai-key-env OPENAI_API_KEY --skip-ollama
 
 # custom Ollama model
 bash install.sh --ollama-model nomic-embed-text
+
+# npm equivalent (global default)
+bunx opencode-semantic-search@latest
+
+# project-local
+bunx opencode-semantic-search@latest install --local
 ```
 
 Installer side effects:
 
 1. Validates prerequisites (`bun`, `rg`, optional `ollama`, optional `opencode`).
-2. Runs `bun install --frozen-lockfile`.
-3. Writes plugin shim that re-exports plugin from this repo path.
+2. Runs `bun install` (uses `--frozen-lockfile` when `bun.lock` is present).
+3. Writes plugin shim that re-exports the plugin from its install directory (`PLUGIN_DIR` when set by the npm CLI, else the repo path).
 4. Optionally pulls Ollama model.
-5. Writes `.opencode/semantic-search.json` only for local installs (currently not default).
-6. For local installs, appends shim path to `.gitignore` when missing.
-7. Runs `bun run test:integration`.
+5. Writes `semantic-search.json` under `.opencode/` (local) or `~/.config/opencode/` (global) when missing.
+6. For project-local installs, appends shim path to `.gitignore` when missing.
+7. Runs `bun run test:integration` when `scripts/integration-index.ts` exists (full git clone).
 
 ## Useful scripts
 

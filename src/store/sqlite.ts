@@ -24,6 +24,17 @@ function loadSchema(db: Database, schemaFile: string): void {
   db.exec(sql);
 }
 
+/** Split camelCase and separators so FTS5 can match substrings like getUser / profile. */
+function expandCodeIdentifiers(text: string): string {
+  const split = text
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[_\-./]/g, " ");
+  return `${text} ${split}`.toLowerCase();
+}
+
+const ftsSchemaVersionKey = "fts_schema_version";
+
 export class SemanticStore {
   public readonly db: Database;
   private readonly logger?: Logger;
@@ -38,6 +49,7 @@ export class SemanticStore {
       this.db.exec("PRAGMA foreign_keys=ON;");
       loadSqliteVec(this.db as never);
       loadSchema(this.db, schemaFile);
+      this.migrateFtsSchemaIfNeeded();
       this.db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(chunk_id INTEGER, embedding FLOAT[768]);");
       void this.logger?.info("store.sqlite", {
         message: "Database initialized",
@@ -55,6 +67,32 @@ export class SemanticStore {
 
   close(): void {
     this.db.close();
+  }
+
+  /** Rebuild FTS5 when tokenizer changes (porter unicode61 + expanded identifier text). */
+  private migrateFtsSchemaIfNeeded(): void {
+    if (this.getSyncState(ftsSchemaVersionKey) === "2") return;
+    const tx = this.db.transaction(() => {
+      this.db.exec("DROP TABLE IF EXISTS chunks_fts");
+      this.db.exec(`
+CREATE VIRTUAL TABLE chunks_fts USING fts5(
+  text,
+  chunk_id UNINDEXED,
+  tokenize='porter unicode61'
+);
+`);
+      const rows = this.db.query("SELECT id, text FROM chunks").all() as Array<{ id: number; text: string }>;
+      const insert = this.db.query("INSERT INTO chunks_fts(rowid, text, chunk_id) VALUES(?, ?, ?)");
+      for (const row of rows) {
+        insert.run(row.id, expandCodeIdentifiers(row.text), row.id);
+      }
+      this.setSyncState(ftsSchemaVersionKey, "2");
+    });
+    tx();
+    void this.logger?.info("store.sqlite", {
+      message: "chunks_fts migrated to schema v2 (porter unicode61 + identifier expansion)",
+      extra: { chunkRows: this.db.query("SELECT COUNT(*) AS c FROM chunks").get() as { c: number } }
+    });
   }
 
   getSyncState(key: string): string | null {
@@ -134,12 +172,16 @@ export class SemanticStore {
 
   insertChunk(fileId: number, startLine: number, endLine: number, text: string, chunkHash: string, embedding: number[]): number {
     this.db
-      .query("INSERT OR REPLACE INTO chunks(file_id, start_line, end_line, text, chunk_hash, embedding) VALUES(?, ?, ?, ?, ?, ?)")
+      .query("INSERT OR IGNORE INTO chunks(file_id, start_line, end_line, text, chunk_hash, embedding) VALUES(?, ?, ?, ?, ?, ?)")
       .run(fileId, startLine, endLine, text, chunkHash, JSON.stringify(embedding));
     const row = this.db.query("SELECT id FROM chunks WHERE chunk_hash = ?").get(chunkHash) as { id: number };
     const vecLiteral = JSON.stringify(embedding);
     this.db.query("INSERT OR REPLACE INTO chunk_vec(chunk_id, embedding) VALUES(?, ?)").run(row.id, vecLiteral);
-    this.db.query("INSERT OR REPLACE INTO chunks_fts(rowid, text, chunk_id) VALUES(?, ?, ?)").run(row.id, text, row.id);
+    this.db.query("INSERT OR REPLACE INTO chunks_fts(rowid, text, chunk_id) VALUES(?, ?, ?)").run(
+      row.id,
+      expandCodeIdentifiers(text),
+      row.id,
+    );
     return row.id;
   }
 
@@ -172,9 +214,14 @@ export class SemanticStore {
       )
       .all(JSON.stringify(queryEmbedding), topK) as Array<Omit<SearchRow, "bm25Score">>;
 
-    const bm25Rows = this.db
-      .query(
-        `
+    const sanitizedBm25Query = queryText
+      .match(/[a-zA-Z0-9_]{2,}/g)
+      ?.join(" OR ");
+
+    const bm25Rows = sanitizedBm25Query
+      ? (this.db
+          .query(
+            `
       SELECT c.id as chunkId, f.path as filePath, c.start_line as startLine, c.end_line as endLine, c.text as text,
              bm25(chunks_fts) as score
       FROM chunks_fts
@@ -184,14 +231,25 @@ export class SemanticStore {
       ORDER BY score
       LIMIT ?
       `,
-      )
-      .all(queryText, topK) as Array<{ chunkId: number; filePath: string; startLine: number; endLine: number; text: string; score: number }>;
+          )
+          .all(sanitizedBm25Query, topK) as Array<{
+          chunkId: number;
+          filePath: string;
+          startLine: number;
+          endLine: number;
+          text: string;
+          score: number;
+        }>)
+      : [];
+
+    const maxBm25 = Math.max(...bm25Rows.map((r) => -r.score));
+    const safeMax = maxBm25 <= 0 || !isFinite(maxBm25) ? 1 : maxBm25;
 
     const merged = new Map<number, SearchRow>();
     for (const row of vecRows) merged.set(row.chunkId, { ...row, bm25Score: 0 });
     for (const row of bm25Rows) {
       const existing = merged.get(row.chunkId);
-      const normalizedBm25 = 1 / (1 + Math.max(0, row.score));
+      const normalizedBm25 = (-row.score) / safeMax;
       if (!existing) {
         merged.set(row.chunkId, {
           chunkId: row.chunkId,
