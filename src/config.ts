@@ -48,6 +48,8 @@ export interface PluginConfig {
       weight_bm25: number;
       weight_rrf: number;
       identifier_boost: number;
+      /** ANN + BM25 candidate pool size = ceil(topK * candidate_multiplier). */
+      candidate_multiplier: number;
     };
   };
   smart_grep: {
@@ -82,7 +84,7 @@ export const defaultConfig: PluginConfig = {
   },
   indexing: {
     include: ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", "**/*.py", "**/*.go", "**/*.rs", "**/*.java"],
-    exclude: ["node_modules/**", "dist/**", ".git/**", "**/*.min.js"],
+    exclude: ["node_modules/**", "dist/**", ".git/**", "**/*.min.js", "**/tree/**", "**/.worktrees/**", "**/migration-*/**"],
     respect_gitignore: true,
     max_file_size_kb: 500,
     concurrency: 4,
@@ -92,13 +94,14 @@ export const defaultConfig: PluginConfig = {
   },
   search: {
     top_k: 10,
-    similarity_threshold: 0.35,
+    similarity_threshold: 0.30,
     context_lines: 3,
     hybrid: {
       weight_vector: 0.4,
       weight_bm25: 0.3,
       weight_rrf: 0.3,
       identifier_boost: 1.5,
+      candidate_multiplier: 1.2,
     },
   },
   smart_grep: {

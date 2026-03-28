@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS sync_state (
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
   text,
   chunk_id UNINDEXED,
-  tokenize='unicode61'
+  tokenize='porter unicode61'
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_file_id ON chunks(file_id);

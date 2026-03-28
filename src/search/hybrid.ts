@@ -37,8 +37,9 @@ export async function hybridSearch(
   config: PluginConfig,
 ): Promise<RankedResult[]> {
   const [queryEmbedding] = await embedder.embed([withQueryExpansion(query)]);
-  const rows = store.searchHybrid(queryEmbedding ?? [], query, topK * 2);
-  return rows
+  const multiplier = config.search.hybrid.candidate_multiplier ?? 1.5;
+  const rows = store.searchHybrid(queryEmbedding ?? [], query, Math.ceil(topK * multiplier));
+  const sorted = rows
     .map((row) => {
       const score = rankRow(row, query, config);
       return {
@@ -52,6 +53,13 @@ export async function hybridSearch(
       };
     })
     .filter((row) => row.score >= config.search.similarity_threshold)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, topK);
+    .sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  const deduped = sorted.filter((r) => {
+    const key = r.preview.trim().slice(0, 120);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return deduped.slice(0, topK);
 }
