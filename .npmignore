@@ -1,0 +1,7 @@
+# Dev-only (published npm tarball should stay runnable + minimal)
+src/**/*.test.ts
+scripts/integration-*.ts
+scripts/diagnostic-bundle.ts
+tmp/
+.cursor/
+docs/

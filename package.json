@@ -4,6 +4,27 @@
   "description": "Local-first semantic search plugin for OpenCode — hybrid vector + BM25 search, AST chunking, smart grep override.",
   "module": "index.ts",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jainprashul/opencode-semantic-search.git"
+  },
+  "homepage": "https://github.com/jainprashul/opencode-semantic-search#readme",
+  "bugs": {
+    "url": "https://github.com/jainprashul/opencode-semantic-search/issues"
+  },
+  "bin": {
+    "opencode-semantic-search": "bin/opencode-semantic-search.mjs"
+  },
+  "files": [
+    "index.ts",
+    "src",
+    "install.sh",
+    "bin/opencode-semantic-search.mjs",
+    "bun.lock",
+    "README.md",
+    "SETUP.md",
+    "AGENTS.md"
+  ],
   "keywords": [
     "opencode",
     "opencode-plugin",
@@ -17,6 +38,7 @@
     "bun"
   ],
   "scripts": {
+    "prepublishOnly": "bun run typecheck",
     "install:plugin": "bash install.sh",
     "install:plugin:global": "bash install.sh --global",
     "diagnostic:bundle": "bun run scripts/diagnostic-bundle.ts",

@@ -21,6 +21,7 @@ SKIP_OLLAMA=false
 while [[ $# -gt 0 ]]; do
   case $1 in
     --global)           INSTALL_GLOBAL=true ;;
+    --local)            INSTALL_GLOBAL=false ;;
     --ollama-model)     OLLAMA_MODEL="$2"; shift ;;
     --openai-key-env)   OPENAI_KEY_ENV="$2"; shift ;;
     --skip-ollama)      SKIP_OLLAMA=true ;;
@@ -28,7 +29,8 @@ while [[ $# -gt 0 ]]; do
       echo "Usage: bash install.sh [OPTIONS]"
       echo ""
       echo "Options:"
-      echo "  --global              Install to ~/.config/opencode/plugins/ (default: .opencode/plugins/)"
+      echo "  --global              Install to ~/.config/opencode/plugins/ (default)"
+      echo "  --local               Install to ./.opencode/plugins/ in the current directory"
       echo "  --ollama-model MODEL  Embedding model to pull (default: nomic-embed-text)"
       echo "  --openai-key-env VAR  Use OpenAI instead of Ollama; pass the env var name (e.g. OPENAI_API_KEY)"
       echo "  --skip-ollama         Skip Ollama checks and model pull"
@@ -40,7 +42,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# When invoked via bunx/npm bin, PLUGIN_DIR is set to the installed package root.
+PLUGIN_DIR="${PLUGIN_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 
 echo ""
 echo -e "${BOLD}OpenCode Semantic Search Plugin — Setup${RESET}"
@@ -101,7 +104,11 @@ fi
 header "Step 2 — Installing dependencies"
 
 cd "$PLUGIN_DIR"
-bun install --frozen-lockfile 2>&1 | tail -3
+if [[ -f "$PLUGIN_DIR/bun.lock" ]]; then
+  bun install --frozen-lockfile 2>&1 | tail -3
+else
+  bun install 2>&1 | tail -3
+fi
 ok "dependencies installed"
 
 # ─── Step 3: Set up plugin directory ──────────────────────────────────────────
@@ -128,7 +135,7 @@ ok "plugin shim created at $LINK_TARGET"
 if [[ "$INSTALL_GLOBAL" == true ]]; then
   info "Plugin registered globally (all projects)."
 else
-  info "Plugin registered for this project only."
+  info "Plugin registered for this project only (current directory)."
   info "To install globally, re-run with: bash install.sh --global"
 fi
 
@@ -218,12 +225,16 @@ fi
 # ─── Step 7: Self-test ─────────────────────────────────────────────────────────
 header "Step 6 — Self-test"
 
-info "Running integration tests..."
-if bun run test:integration 2>&1; then
-  ok "All integration tests passed."
+if [[ -f "$PLUGIN_DIR/scripts/integration-index.ts" ]]; then
+  info "Running integration tests..."
+  if bun run test:integration 2>&1; then
+    ok "All integration tests passed."
+  else
+    warn "Integration tests had failures. Check above output."
+    warn "This may be expected if Ollama is not running; the plugin degrades gracefully."
+  fi
 else
-  warn "Integration tests had failures. Check above output."
-  warn "This may be expected if Ollama is not running; the plugin degrades gracefully."
+  info "Skipping integration tests (not included in this install bundle)."
 fi
 
 # ─── Done ──────────────────────────────────────────────────────────────────────

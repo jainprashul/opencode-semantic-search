@@ -45,34 +45,48 @@ ollama --version     # only if using Ollama
 
 ## 2. Quick Install (recommended)
 
-Clone or download the plugin, then run the install script:
+**From npm (`bunx`)** — after [opencode-semantic-search](https://www.npmjs.com/package/opencode-semantic-search) is published:
 
 ```bash
-git clone https://github.com/yourorg/opencode-semantic-search-plugin
-cd opencode-semantic-search-plugin
+bunx opencode-semantic-search@latest
+bunx opencode-semantic-search@latest install --local
+```
 
-# Project-local install (default — installs only for the current project)
+**From a clone** of [github.com/jainprashul/opencode-semantic-search](https://github.com/jainprashul/opencode-semantic-search):
+
+```bash
+git clone https://github.com/jainprashul/opencode-semantic-search.git
+cd opencode-semantic-search
+
+# Global install (default — ~/.config/opencode/plugins, all projects)
 bash install.sh
 
-# OR: global install (available in every OpenCode session)
-bash install.sh --global
+# OR: project-local only (current directory)
+bash install.sh --local
+```
+
+**Remote `install.sh`** (downloads the script from `main`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jainprashul/opencode-semantic-search/main/install.sh | bash
 ```
 
 The script will:
 
 1. Verify all prerequisites
 2. Run `bun install` to fetch npm dependencies
-3. Create a plugin shim in `.opencode/plugins/` (or `~/.config/opencode/plugins/` for `--global`)
+3. Create a plugin shim in `~/.config/opencode/plugins/` by default (or `.opencode/plugins/` with `--local`)
 4. Pull the `nomic-embed-text` Ollama model (unless `--skip-ollama` is passed)
-5. Write a default `.opencode/semantic-search.json` config
-6. Run the integration tests to validate the setup
+5. Write a default `semantic-search.json` config (`~/.config/opencode/` when global, or project `.opencode/` with `--local`)
+6. Run the integration tests when installing from a full clone (skipped for minimal npm installs)
 
 ### Install script options
 
 ```bash
 bash install.sh [OPTIONS]
 
-  --global              Register plugin globally (~/.config/opencode/plugins/)
+  --global              Register plugin globally (~/.config/opencode/plugins/) (default)
+  --local               Register under ./.opencode/plugins/ in the current directory
   --ollama-model MODEL  Pull a different embedding model (default: nomic-embed-text)
   --openai-key-env VAR  Use OpenAI instead of Ollama (pass the env var name, e.g. OPENAI_API_KEY)
   --skip-ollama         Skip all Ollama checks and model pulls
@@ -247,9 +261,23 @@ All fields are optional — any omitted key falls back to the defaults above.
 
 ## 6. Global vs Project-local Installation
 
-### Project-local (default)
+### Global (default)
 
-The shim is placed in `.opencode/plugins/` inside your project directory. Only that project uses the plugin.
+The shim is placed in `~/.config/opencode/plugins/`. Every OpenCode project will automatically load this plugin.
+
+```bash
+bash install.sh
+```
+
+To set defaults for all workspaces, use `~/.config/opencode/semantic-search.json` (written by `bash install.sh` when installing globally). Per-project `.opencode/semantic-search.json` merges on top.
+
+### Project-local
+
+Use `--local` to place the shim in `.opencode/plugins/` inside your project directory only.
+
+```bash
+bash install.sh --local
+```
 
 ```
 your-project/
@@ -261,16 +289,6 @@ your-project/
 ```
 
 > Add `.opencode/plugins/opencode-semantic-search.ts` to your `.gitignore` since the shim contains an absolute path.
-
-### Global
-
-The shim is placed in `~/.config/opencode/plugins/`. Every OpenCode project will automatically load this plugin.
-
-```bash
-bash install.sh --global
-```
-
-To set defaults for all workspaces, use `~/.config/opencode/semantic-search.json` (written by `bash install.sh` when installing globally). Per-project `.opencode/semantic-search.json` merges on top.
 
 ---
 

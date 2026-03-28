@@ -13,22 +13,52 @@ Local-first semantic search plugin for [OpenCode](https://opencode.ai), with sma
 
 ### Install
 
-```bash
-git clone https://github.com/yourorg/opencode-semantic-search-plugin
-cd opencode-semantic-search-plugin
+**Option A — `bunx` (recommended after the package is on npm)**
 
-# default install path is global (~/.config/opencode/plugins)
-bash install.sh
+Runs the same installer as `install.sh` from the published package (no clone):
+
+```bash
+# Global shim (~/.config/opencode/plugins) — default
+bunx opencode-semantic-search@latest
+
+# Project-local only (./.opencode/plugins)
+bunx opencode-semantic-search@latest install --local
 ```
 
-Common installer modes:
+Other flags match `install.sh` (see below).
+
+**Option B — Remote `install.sh` (curl)**
 
 ```bash
-# explicit global install
+curl -fsSL https://raw.githubusercontent.com/jainprashul/opencode-semantic-search/main/install.sh | bash
+```
+
+Use `bash -s -- --local` after the pipe for a project-local shim instead of the default global install.
+
+**Option C — Git clone**
+
+```bash
+git clone https://github.com/jainprashul/opencode-semantic-search.git
+cd opencode-semantic-search
+
+# Global (default): ~/.config/opencode/plugins
+bash install.sh
+
+# Project-local only: ./.opencode/plugins
+bash install.sh --local
+```
+
+Common installer modes (clone or remote script):
+
+```bash
+# explicit global install (default)
 bash install.sh --global
 
+# project-local only
+bash install.sh --local
+
 # OpenAI embeddings instead of Ollama
-bash install.sh --openai-key-env OPENAI_API_KEY
+bash install.sh --openai-key-env OPENAI_API_KEY --skip-ollama
 
 # custom Ollama model
 bash install.sh --ollama-model nomic-embed-text
@@ -37,7 +67,7 @@ bash install.sh --ollama-model nomic-embed-text
 bash install.sh --skip-ollama
 ```
 
-The script installs dependencies, writes a plugin shim, optionally pulls the Ollama model, writes project config for local installs, and runs integration self-tests.
+The script installs dependencies, writes a plugin shim, optionally pulls the Ollama model, writes config, and runs integration self-tests when the test scripts are present (git clone); npm installs skip that step.
 
 ### Start
 
@@ -88,6 +118,17 @@ In OpenCode (after startup indexing):
 - `grep` behaving like plain text search: this is expected for exact/regex/single-token patterns.
 - Wrong results after changing embedding model/dimensions: run `reindex()`.
 - Persistent index issues: remove the project DB under `~/.cache/opencode/semantic-search/<project-hash>/embeddings.db`.
+
+## Publishing (maintainers)
+
+Bump `version` in `package.json`, then:
+
+```bash
+bun run typecheck
+npm publish --access public
+```
+
+`prepublishOnly` runs `typecheck` automatically. The npm package name is [`opencode-semantic-search`](https://www.npmjs.com/package/opencode-semantic-search).
 
 ## Docs
 
