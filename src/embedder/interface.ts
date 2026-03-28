@@ -38,8 +38,9 @@ export async function withRetry<T>(
 }
 
 export function chunked<T>(items: T[], size: number): T[][] {
+  const chunkSize = Math.max(1, size);
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  for (let i = 0; i < items.length; i += chunkSize) out.push(items.slice(i, i + chunkSize));
   return out;
 }
 

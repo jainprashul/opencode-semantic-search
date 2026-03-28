@@ -36,52 +36,69 @@ export async function indexSingleFile(
 
   const text = await file.text();
   const fileHash = sha256(text);
-  const fileId = store.upsertFile(filePath, fileHash);
-  store.clearChunksForFile(fileId);
 
   const chunks = await chunkFile(filePath, text, config);
   await logger?.debug("indexer.incremental", {
     message: "Chunked file for indexing",
     extra: { filePath, chunkCount: chunks.length }
   });
-  const embeddingsInput: string[] = [];
-  const chunkHashes: string[] = [];
-  for (const chunk of chunks) {
+
+  const toEmbed: string[] = [];
+  const meta = chunks.map((chunk) => {
     const chunkHash = sha256(chunk.text);
-    chunkHashes.push(chunkHash);
     const cached = store.getChunkByHash(chunkHash);
-    if (cached) {
-      store.insertChunk(fileId, chunk.startLine, chunk.endLine, chunk.text, chunkHash, cached.embedding);
+    if (!cached) {
+      toEmbed.push(withQueryExpansion(chunk.text));
+    }
+    return { chunk, chunkHash, cached };
+  });
+
+  const embeddings = toEmbed.length > 0 ? await embedder.embed(toEmbed) : [];
+  let cursor = 0;
+  const writes: Array<{
+    startLine: number;
+    endLine: number;
+    text: string;
+    chunkHash: string;
+    embedding: number[];
+  }> = [];
+  for (const m of meta) {
+    if (m.cached) {
+      writes.push({
+        startLine: m.chunk.startLine,
+        endLine: m.chunk.endLine,
+        text: m.chunk.text,
+        chunkHash: m.chunkHash,
+        embedding: m.cached.embedding,
+      });
       continue;
     }
-    embeddingsInput.push(withQueryExpansion(chunk.text));
+    const embedding = embeddings[cursor] ?? [];
+    cursor += 1;
+    writes.push({
+      startLine: m.chunk.startLine,
+      endLine: m.chunk.endLine,
+      text: m.chunk.text,
+      chunkHash: m.chunkHash,
+      embedding,
+    });
   }
 
-  if (embeddingsInput.length === 0) {
+  store.writeFileAndChunks(filePath, fileHash, writes);
+
+  if (toEmbed.length === 0) {
     await logger?.debug("indexer.incremental", {
       message: "No new embeddings needed",
       extra: { filePath, chunkCount: chunks.length, elapsedMs: Date.now() - startedAt }
     });
     return;
   }
-  const embeddings = await embedder.embed(embeddingsInput);
-  let cursor = 0;
-  for (let i = 0; i < chunks.length; i += 1) {
-    const chunk = chunks[i];
-    const chunkHash = chunkHashes[i];
-    if (!chunk || !chunkHash) continue;
-    const cached = store.getChunkByHash(chunkHash);
-    if (cached) continue;
-    const embedding = embeddings[cursor] ?? [];
-    cursor += 1;
-    store.insertChunk(fileId, chunk.startLine, chunk.endLine, chunk.text, chunkHash, embedding);
-  }
   await logger?.info("indexer.incremental", {
     message: "Indexed file",
     extra: {
       filePath,
       chunkCount: chunks.length,
-      embeddedChunks: embeddingsInput.length,
+      embeddedChunks: toEmbed.length,
       elapsedMs: Date.now() - startedAt
     }
   });

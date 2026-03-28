@@ -92,6 +92,46 @@ export class SemanticStore {
     this.db.query("DELETE FROM chunks WHERE file_id = ?").run(fileId);
   }
 
+  /**
+   * Replace all chunks for a file atomically: clear existing rows then insert new ones.
+   * Use for indexing so concurrent workers do not interleave deletes/inserts.
+   */
+  writeFileChunks(
+    fileId: number,
+    writes: Array<{ startLine: number; endLine: number; text: string; chunkHash: string; embedding: number[] }>
+  ): void {
+    const tx = this.db.transaction(() => {
+      this.clearChunksForFile(fileId);
+      for (const w of writes) {
+        this.insertChunk(fileId, w.startLine, w.endLine, w.text, w.chunkHash, w.embedding);
+      }
+    });
+    tx();
+  }
+
+  /**
+   * Upsert the file record AND replace all its chunks in one atomic transaction.
+   * Prevents the atomicity gap where `upsertFile` commits a new content_hash before
+   * `writeFileChunks` succeeds — which would permanently hide the file from future
+   * delta scans if the chunk write later fails.
+   */
+  writeFileAndChunks(
+    filePath: string,
+    contentHash: string,
+    writes: Array<{ startLine: number; endLine: number; text: string; chunkHash: string; embedding: number[] }>
+  ): number {
+    let fileId = 0;
+    const tx = this.db.transaction(() => {
+      fileId = this.upsertFile(filePath, contentHash);
+      this.clearChunksForFile(fileId);
+      for (const w of writes) {
+        this.insertChunk(fileId, w.startLine, w.endLine, w.text, w.chunkHash, w.embedding);
+      }
+    });
+    tx();
+    return fileId;
+  }
+
   insertChunk(fileId: number, startLine: number, endLine: number, text: string, chunkHash: string, embedding: number[]): number {
     this.db
       .query("INSERT OR REPLACE INTO chunks(file_id, start_line, end_line, text, chunk_hash, embedding) VALUES(?, ?, ?, ?, ?, ?)")

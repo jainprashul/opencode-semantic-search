@@ -16,6 +16,8 @@ export interface IndexingProgressState {
   startedAt: number;
   label?: string;
   source?: "background" | "reindex";
+  /** Paths that failed during the last indexing run (when reported on idle). */
+  failedFiles?: string[];
 }
 
 export interface DeltaProgressPayload {
@@ -23,6 +25,7 @@ export interface DeltaProgressPayload {
   current: number;
   total: number;
   label?: string;
+  failedFiles?: string[];
 }
 
 export interface RuntimeContext {
@@ -41,6 +44,7 @@ export interface RuntimeContext {
   /** Throttle state for `notifyIndexingProgressToast` in `src/tui_toast.ts`. */
   indexingToastLastMs?: number;
   indexingToastLastPhase?: IndexingPhase;
+  indexingToastLastLabel?: string;
 }
 
 export function createIdleIndexingProgress(): IndexingProgressState {
@@ -62,6 +66,7 @@ export function applyDeltaProgress(
     startedAt,
     label: payload.label,
     source: payload.phase === "idle" ? undefined : source,
+    failedFiles: payload.failedFiles,
   };
   if (payload.phase === "idle") {
     resetIndexingToastThrottle(runtime);

@@ -2,7 +2,7 @@ import type { ToolContext } from "@opencode-ai/plugin";
 import { tool } from "@opencode-ai/plugin";
 import { deltaSync } from "../indexer/delta";
 import { applyDeltaProgress, type RuntimeContext } from "../runtime";
-import { showTuiToast } from "../tui_toast";
+import { showIndexingCompleteToast } from "../tui_toast";
 
 const metadataPollMs = 400;
 
@@ -16,6 +16,7 @@ export async function executeReindex(
   runtime.store.db.exec("DELETE FROM chunks;");
   runtime.store.db.exec("DELETE FROM files;");
   await runtime.logger.info("tool.reindex", { message: "Forced reindex requested" });
+  const reindexStartedAt = Date.now();
 
   const tick = (): void => {
     const p = runtime.indexingProgress;
@@ -48,10 +49,13 @@ export async function executeReindex(
       last_sync: stats.lastSync,
     },
   });
-  void showTuiToast(runtime, {
+  void showIndexingCompleteToast(runtime, {
     title: "Reindex complete",
-    message: `${stats.files} files, ${stats.chunks} chunks indexed`,
-    variant: "success",
+    files: stats.files,
+    chunks: stats.chunks,
+    elapsedMs: Date.now() - reindexStartedAt,
+    failedFiles: runtime.indexingProgress.failedFiles,
+    flavor: "reindex",
   });
   return JSON.stringify(stats);
 }

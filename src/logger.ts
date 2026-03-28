@@ -1,3 +1,5 @@
+import { appendFileSync } from "fs";
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
 interface AppLogClient {
@@ -18,6 +20,8 @@ interface LoggerOptions {
   level: LogLevel;
   verbosePaths?: string[];
   client?: AppLogClient;
+  /** Absolute path to a local log file. When set, all log entries are appended as newline-delimited JSON (in addition to any other sink). Useful for local testing without the OpenCode host. */
+  logFile?: string;
 }
 
 interface LogPayload {
@@ -60,6 +64,7 @@ export function createLogger(options: LoggerOptions): Logger {
   const verbosePaths = options.verbosePaths ?? [];
   const appRef = options.client?.app;
   const emitAppLog = appRef?.log?.bind(appRef);
+  const logFile = options.logFile ?? null;
 
   function shouldLog(level: LogLevel, extra?: Record<string, unknown>): boolean {
     if (!options.enabled) return false;
@@ -81,20 +86,23 @@ export function createLogger(options: LoggerOptions): Logger {
     if (!shouldLog(level, extra)) return;
 
     const message = `[${scope}] ${payload.message}`;
+    const entry = { ts: new Date().toISOString(), service: "opencode-semantic-search", level, message, extra };
+
+    if (logFile) {
+      try {
+        appendFileSync(logFile, JSON.stringify(entry) + "\n");
+      } catch {
+        // Ignore file-write errors so a bad path never crashes the plugin.
+      }
+    }
+
     if (emitAppLog) {
-      await emitAppLog({
-        body: {
-          service: "opencode-semantic-search",
-          level,
-          message,
-          extra
-        }
-      });
+      await emitAppLog({ body: { service: entry.service, level, message, extra } });
       return;
     }
 
     const sink = level === "error" ? console.error : level === "warn" ? console.warn : console.log;
-    sink(JSON.stringify({ service: "opencode-semantic-search", level, message, extra }));
+    sink(JSON.stringify(entry));
   }
 
   return {

@@ -9,38 +9,12 @@ import type { Logger } from "../logger";
 import type { DeltaProgressPayload } from "../runtime";
 import type { SemanticStore } from "../store/sqlite";
 import { garbageCollectDeletedFiles } from "./gc";
-import { indexSingleFile } from "./incremental";
+import { mapPool } from "./pool";
+import { runIndexingPipeline, type IndexingPipelineFailure } from "./pipeline";
 import { markSyncCompleted, markSyncStarted } from "./resume";
 
 function sha256(input: string): string {
   return crypto.createHash("sha256").update(input).digest("hex");
-}
-
-/**
- * Run up to `concurrency` tasks in parallel; results match `items` order.
- * Used for file reads/hash checks and for `indexSingleFile` (embedding + DB writes).
- */
-async function mapPool<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  mapper: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  if (items.length === 0) return [];
-  const limit = Math.max(1, Math.min(concurrency, items.length));
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  const worker = async (): Promise<void> => {
-    while (true) {
-      const i = nextIndex;
-      nextIndex += 1;
-      if (i >= items.length) return;
-      const item = items[i];
-      if (item === undefined) return;
-      results[i] = await mapper(item, i);
-    }
-  };
-  await Promise.all(Array.from({ length: limit }, () => worker()));
-  return results;
 }
 
 /** Paths from Bun.Glob use the platform separator; gitignore expects `/`. */
@@ -94,10 +68,15 @@ export async function deltaSync(
   const onProgress = options?.onProgress;
   const startedAt = Date.now();
   let indexedCount = 0;
+  let lastFailedFiles: string[] | undefined;
   markSyncStarted(store);
   try {
     onProgress?.({ phase: "scanning", current: 0, total: 0, label: "listing files" });
     const files = await listFiles(worktree, config);
+    await logger?.info("indexer.delta", {
+      message: "Listed files for index",
+      extra: { count: files.length },
+    });
     const previousStats = store.stats();
     const initialChunks = previousStats.chunks;
     const existing = new Set<string>(files);
@@ -124,45 +103,63 @@ export async function deltaSync(
       return row?.content_hash !== contentHash ? filePath : null;
     });
     const toIndex = dirtyFlags.filter((p): p is string => p !== null);
-    let indexed = 0;
-    await mapPool(toIndex, concurrency, async (filePath) => {
-      await logger?.info("indexer.delta", {
-        message: "Indexing file",
-        extra: { filePath }
-      });
-      await indexSingleFile(filePath, store, embedder, config, logger);
-      indexed += 1;
-      indexedCount += 1;
-      onProgress?.({
-        phase: "indexing",
-        current: indexed,
-        total: toIndex.length,
-        label: `${path.basename(filePath)}`,
-      });
+    const unchanged = files.length - toIndex.length;
+    await logger?.info("indexer.delta", {
+      message: "Hash scan finished",
+      extra: {
+        totalFiles: files.length,
+        dirtyFiles: toIndex.length,
+        unchanged,
+      },
     });
+    const pipelineResult = await runIndexingPipeline(toIndex, store, embedder, config, {
+      logger,
+      onProgress,
+    });
+    indexedCount = pipelineResult.indexed;
+    lastFailedFiles =
+      pipelineResult.failed.length > 0
+        ? pipelineResult.failed.map((f: IndexingPipelineFailure) => f.filePath)
+        : undefined;
     onProgress?.({
       phase: "gc",
       current: total,
       total,
       label: "removing stale entries",
     });
+    await logger?.info("indexer.delta", {
+      message: "Garbage collection started",
+      extra: { trackedFiles: existing.size },
+    });
     store.removeMissingFiles(existing);
     garbageCollectDeletedFiles(store);
     const updatedStats = store.stats();
     const chunkDelta = updatedStats.chunks - initialChunks;
     if (logger) {
+      const failedCount = pipelineResult.failed.length;
+      if (failedCount > 0) {
+        await logger.warn("indexer.delta", {
+          message: "Some files failed during indexing pipeline",
+          extra: {
+            failedCount,
+            failedPaths: pipelineResult.failed.map((f) => f.filePath),
+          },
+        });
+      }
       await logger.info("indexer.delta", {
         message: "Delta sync completed",
         extra: {
           scannedFiles: files.length,
-          indexedFiles: indexedCount,
+          dirtyFiles: toIndex.length,
+          filesWritten: indexedCount,
           chunkDelta,
-          elapsedMs: Date.now() - startedAt
-        }
+          elapsedMs: Date.now() - startedAt,
+          pipelineFailed: failedCount,
+        },
       });
     }
   } finally {
-    onProgress?.({ phase: "idle", current: 0, total: 0 });
+    onProgress?.({ phase: "idle", current: 0, total: 0, failedFiles: lastFailedFiles });
     markSyncCompleted(store);
   }
 }

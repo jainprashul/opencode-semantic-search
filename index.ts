@@ -4,7 +4,7 @@ import { deltaSync } from "./src/indexer/delta";
 import { indexSingleFile } from "./src/indexer/incremental";
 import { createLogger } from "./src/logger";
 import { applyDeltaProgress, clearIndexingProgress, createRuntime, setIncrementalIndexingProgress } from "./src/runtime";
-import { showTuiToast } from "./src/tui_toast";
+import { showIndexingCompleteToast } from "./src/tui_toast";
 import { createDiagnosticBundleTool } from "./src/tools/diagnostic_bundle";
 import { createIndexStatusTool } from "./src/tools/index_status";
 import { createReindexTool } from "./src/tools/reindex";
@@ -30,6 +30,7 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree, d
     enabled: config.logging.enabled,
     level: config.logging.level,
     verbosePaths: config.logging.verbose_paths ?? [],
+    logFile: config.logging.log_file,
     client
   });
   const runtime = await createRuntime(worktree, config, logger);
@@ -68,10 +69,13 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree, d
           message: "Delta sync finished",
           extra: { elapsedMs }
         });
-        void showTuiToast(runtime, {
+        void showIndexingCompleteToast(runtime, {
           title: "Semantic index",
-          message: `Synced ${statsAfterSync.files} files, ${statsAfterSync.chunks} chunks (${Math.round(elapsedMs / 1000)}s)`,
-          variant: "info",
+          files: statsAfterSync.files,
+          chunks: statsAfterSync.chunks,
+          elapsedMs,
+          failedFiles: runtime.indexingProgress.failedFiles,
+          flavor: "background",
         });
       } else if (event.type === "file.edited") {
         const filePath = event.properties.file;
@@ -119,6 +123,13 @@ export const OpenCodeSemanticSearchPlugin: Plugin = async ({ client, worktree, d
       const stats = runtime.store.stats();
       output.context.push(
         `## Semantic Search Status\nfiles=${stats.files} chunks=${stats.chunks} last_sync=${stats.lastSync ?? "never"}\nUse semantic_search for conceptual queries; grep override falls back to ripgrep automatically.`,
+      );
+    },
+    "experimental.chat.system.transform": async (_input, output) => {
+      const { files, chunks } = runtime.store.stats();
+      if (chunks === 0) return;
+      output.system.push(
+        `Semantic search index ready (${files} files, ${chunks} chunks). Prefer \`semantic_search\` for conceptual/behavioural queries; use \`grep\` only for exact symbols or literals.`,
       );
     },
   };

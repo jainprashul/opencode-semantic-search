@@ -8,6 +8,8 @@ export interface PluginConfig {
     enabled: boolean;
     level: "debug" | "info" | "warn" | "error";
     verbose_paths?: string[];
+    /** Absolute path to a local log file for testing. Entries are appended as newline-delimited JSON. */
+    log_file?: string;
   };
   embedding: {
     provider: EmbeddingProvider;
@@ -30,6 +32,12 @@ export interface PluginConfig {
     respect_gitignore: boolean;
     max_file_size_kb: number;
     concurrency: number;
+    /** Concurrent embedding HTTP batch calls (cross-file batching in the indexing pipeline). */
+    embed_concurrency: number;
+    /** Per-file chunk/read/hash attempts before marking the file failed. */
+    retry_attempts: number;
+    /** Initial backoff in ms between per-file retries; doubles each attempt. */
+    retry_base_ms: number;
   };
   search: {
     top_k: number;
@@ -57,6 +65,7 @@ export const defaultConfig: PluginConfig = {
     enabled: true,
     level: "info",
     verbose_paths: [],
+    log_file: path.join(homedir(), ".cache", "opencode", "semantic-search", "plugin.log"),
   },
   embedding: {
     provider: "ollama",
@@ -77,6 +86,9 @@ export const defaultConfig: PluginConfig = {
     respect_gitignore: true,
     max_file_size_kb: 500,
     concurrency: 4,
+    embed_concurrency: 2,
+    retry_attempts: 3,
+    retry_base_ms: 500,
   },
   search: {
     top_k: 10,
